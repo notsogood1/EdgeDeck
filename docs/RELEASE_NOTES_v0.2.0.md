@@ -1,104 +1,37 @@
-## EdgeDeck Release Notes: Version 0.2.0
-
-[← Back to README](../README.md)
-
-EdgeDeck 0.2.0 adds an in-app Hugging Face model browser, in-app updates from GitHub Releases, a Chat quick model
-switcher with per-model settings, and the first release-signed build (`com.edgedeck.app`).
+**EdgeDeck v0.2.0** brings models from Hugging Face straight into the app, in-app updates from GitHub Releases, a quick model switcher in Chat, and the first release-signed build (`com.edgedeck.app`).
 
 > [!IMPORTANT]
-> **Not yet tested on a physical Pixel 10.** CPU, GPU and Tensor G5 TPU/NPU execution are unverified on a
-> device, and so is the in-app TPU hook telemetry. EdgeDeck ships no model.
+> Not yet tested on a physical Pixel 10: CPU, GPU and Tensor G5 TPU/NPU execution and in-app TPU telemetry are unverified on device. EdgeDeck ships no model.
 
-**Stack:** LiteRT-LM 0.20.0 · LiteRT 2.4.0 · Google Tensor dispatch 2.4.0 (Tensor SDK v2.2) · AGP 9.5.3 ·
-Kotlin 2.4.21 · Gradle 9.9.3 · minSdk 31 / targetSdk 37 / compileSdk 37.2 · arm64-v8a
+## 🔥 What's New: v0.2.0
+* **🤗 Hugging Face model browser**: Search LiteRT-LM models from the Library ("Hugging Face" tab), sorted by downloads, likes or recently updated; rows show name, author, downloads, likes, size and files.
+    * Resumable `.litertlm` downloads, verified against the SHA-256 Hugging Face publishes, then imported through the existing pipeline.
+* **⬆️ In-app updates**: Settings → Updates checks GitHub Releases when you ask (or on launch, if you opt in). The APK's SHA-256, package name and signing certificate are verified before Android's standard update prompt appears. Nothing installs silently.
+* **🔀 Quick model switcher**: Switch models from the Chat top bar, with an explicit backend per model.
+    * Backend, generation parameters and system prompt are remembered per model. A backend is remembered only after a successful load and is never swapped for another one automatically.
+* **🧩 Target SoC from the bundle**: When LiteRT-LM's `ModelInfo` reports no SoC, EdgeDeck reads the bundle's LiteRT build stamp (TFLite metadata `LiteRtStamp`, e.g. `Google` / `Tensor_G5`); the file name is a clearly marked last resort. The source is shown in the UI.
 
----
+## 🔧 Changes
+* **Release-signed build (Breaking)**: Release builds are now `com.edgedeck.app`, signed with the EdgeDeck release key; in-place updates work from v0.2.0 onward. v0.1.0 (`com.edgedeck.app.debug`) cannot update in place — install v0.2.0 once; the apps coexist with separate data.
+* **Backend ladder**: "Physically verified" removed. The ladder is Unavailable → Available → Supported → Initialized → Inference active → Telemetry confirmed, plus Error; TPU hook metrics appear as detail under Telemetry confirmed.
+* **Permissions**: `INTERNET` (only for user-initiated Hugging Face and GitHub actions — no telemetry or analytics) and `REQUEST_INSTALL_PACKAGES` (updates).
+* **Docs**: README and docs restyled; new [release notes](https://github.com/notsogood1/EdgeDeck/blob/main/docs/RELEASE_NOTES_v0.2.0.md) layout.
 
-## Major features and improvements
+## 🐛 Fixes
+* **Supported by model**: no longer *Unknown* for the official Tensor_G5 bundle when `ModelInfo` omits the SoC — the build stamp supplies it.
+* **Startup recovery**: partial files of tracked Hugging Face downloads are kept for resume instead of being deleted.
+* **About screen**: privacy text updated for the new network use.
 
-### Models
-* **Hugging Face model browser**: Search the Hugging Face Hub for LiteRT-LM models from the Library screen. Results
-  are listed and sortable like Hugging Face's own model list, showing name, author, downloads, likes, size and
-  files.
-* **Resumable, verified downloads**: `.litertlm` downloads resume after an interruption, and the finished file's
-  SHA-256 is checked against the value Hugging Face publishes before anything is imported. Verified files go through
-  the existing import pipeline (verification, duplicate check, `ModelInfo` inspection).
-* **Target SoC from the LiteRT build stamp**: When LiteRT-LM's `ModelInfo` reports no SoC, EdgeDeck reads the
-  bundle's LiteRT build stamp (TFLite metadata entry `LiteRtStamp`: SoC manufacturer and model, e.g.
-  `Google` / `Tensor_G5`). The filename (`_Google_Tensor_G5`) is used only as a last resort and is clearly marked as
-  a fallback.
+## ⚠️ Known issues
+* No on-device testing yet; TPU execution and in-app TPU hook telemetry are unverified. See [Pixel 10 install](https://github.com/notsogood1/EdgeDeck/blob/main/docs/PIXEL10_INSTALL.md) and [Known limitations](https://github.com/notsogood1/EdgeDeck/blob/main/docs/KNOWN_LIMITATIONS.md).
 
-### Chat
-* **Quick model switcher**: Switch models directly from Chat.
-* **Per-model settings**: Backend, generation parameters and system prompt are remembered per model and applied when
-  that model is loaded. The remembered backend is an explicit choice: there is still no automatic fallback.
+## 📦 Assets
+| File | Size | SHA-256 |
+| :--- | ---: | :--- |
+| `EdgeDeck-v0.2.0.apk` — release build, `com.edgedeck.app` 0.2.0 (2), arm64-v8a, minSdk 31 | 69,233,835 bytes | `97f8ac34ea0afc42e0e8c6cd2037bb0167efd1ab7b190c73b02b9dc43be3ba52` |
 
-### Updates
-* **In-app updates from GitHub Releases**: EdgeDeck checks for a new release only when you ask, or on start if you
-  opt in. Before installing, it verifies the APK's SHA-256, package name (`com.edgedeck.app`) and signing
-  certificate against the installed app, then hands it to Android's standard update prompt. Nothing installs
-  silently.
-* **Release-signed build**: v0.2.0 is the first release build, `com.edgedeck.app`, signed with the EdgeDeck release
-  key. In-place updates work from v0.2.0 onward.
+SHA-256: `97f8ac34ea0afc42e0e8c6cd2037bb0167efd1ab7b190c73b02b9dc43be3ba52`
+Signing certificate SHA-256: `ec36495d9802860840d5039eca5ef7cd2c2105cba7a7250317a374ec63a7d483` · 278 unit tests passing (JVM) · Stack: LiteRT-LM 0.20.0, LiteRT 2.4.0, Tensor dispatch 2.4.0 (Tensor SDK v2.2).
+Model (not included): [`gemma-4-E2B-it_Google_Tensor_G5.litertlm`](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm) — SHA-256 `72d056066f34362adcecf6b76995de67ad899f6f33dfe9079593c1acd2984191`.
 
-### Backends
-* **Simpler backend ladder**: Unavailable → Available → Supported → Initialized → Inference active → Telemetry
-  confirmed, plus Error. When Tensor TPU hook metrics are observed, they are quoted in the NPU telemetry evidence as
-  supporting detail.
-
----
-
-## Breaking changes
-
-* **New package for release builds**: v0.1.0 was a debug build (`com.edgedeck.app.debug`, debug key). It cannot be
-  updated in place to `com.edgedeck.app`. Install the v0.2.0 release APK once; the two apps can coexist. Their data
-  is separate, so models and chats from v0.1.0 do not carry over.
-* **"Physically verified" removed**: The backend ladder no longer has a *Physically verified* level. *Telemetry
-  confirmed* is now the highest level.
-* **New permissions**: `INTERNET` and `REQUEST_INSTALL_PACKAGES` are now declared. `INTERNET` is used only for
-  user-initiated Hugging Face and GitHub actions; there is no telemetry or analytics.
-
----
-
-## Bug fixes and other changes
-
-* Documentation restyled; all docs now share one layout and link back to the README.
-* Model import docs now describe startup recovery (partial imports removed, orphaned model files re-adopted as
-  "Recovered model").
-
----
-
-## Known issues
-
-* **No on-device testing.** Nothing in this release has run on a Pixel 10. See
-  [Pixel 10 install](PIXEL10_INSTALL.md) for the verification steps.
-* **TPU execution unverified.** Whether the Tensor G5 NPU initializes with the official bundle is unknown.
-* **In-app TPU hook telemetry unverified.** The Google Tensor dispatch hooks (`LITERT_VENDOR_HOOK_ARGS`) are
-  documented for CLI tools; whether they work inside an app is untested.
-* **Signing key continuity.** Future in-place updates require the same release key.
-* Full list: [Known limitations](KNOWN_LIMITATIONS.md).
-
----
-
-## Getting a model
-
-EdgeDeck ships no model. Download `gemma-4-E2B-it_Google_Tensor_G5.litertlm` (3,206,299,658 bytes, SHA-256
-`72d056066f34362adcecf6b76995de67ad899f6f33dfe9079593c1acd2984191`) from
-[`litert-community/gemma-4-E2B-it-litert-lm`](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm),
-either with the in-app Hugging Face browser or manually. See [Model import](MODEL_IMPORT.md).
-
----
-
-## Assets
-
-| Property | Value |
-| :--- | :--- |
-| Asset | `EdgeDeck-v0.2.0.apk` (release build, `com.edgedeck.app`, arm64-v8a) |
-| Size | 69,233,835 bytes |
-| SHA-256 | `97f8ac34ea0afc42e0e8c6cd2037bb0167efd1ab7b190c73b02b9dc43be3ba52` |
-| Signing certificate SHA-256 | `ec36495d9802860840d5039eca5ef7cd2c2105cba7a7250317a374ec63a7d483` |
-| Unit tests | 278 passing (JVM; no device tests) |
-
-
-Verify with `sha256sum <APK file>`. Install with `adb install -r <APK file>`; full steps in
-[Pixel 10 install](PIXEL10_INSTALL.md).
+**Full Changelog**: https://github.com/notsogood1/EdgeDeck/compare/v0.1.0...v0.2.0

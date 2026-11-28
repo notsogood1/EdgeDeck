@@ -1,0 +1,6 @@
+       _
+      | |   EdgeDeck was built on a Raspberry Pi, one Gradle run at a time,
+   ___| |   with a lot of help from Claude (Anthropic) — architecture, code,
+  / __| |   the native arm64 aapt2, LiteRT-LM wiring and late-night docs.
+ | (__| |
+  \___|_|   You found it. Thanks for reading this far.
