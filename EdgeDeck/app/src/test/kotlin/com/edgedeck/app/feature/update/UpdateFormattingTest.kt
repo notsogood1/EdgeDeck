@@ -16,14 +16,6 @@ class UpdateFormattingTest {
         assertEquals("Plain.", UpdateFormatting.problemText("Plain.", null, null))
     }
 
-    @Test fun progress() {
-        assertEquals(0.5f, UpdateFormatting.progressFraction(50, 100)!!, 0.0001f)
-        assertNull(UpdateFormatting.progressFraction(50, null))
-        assertNull(UpdateFormatting.progressFraction(50, 0))
-        assertEquals("50.0 MB of 100 MB (50%)", UpdateFormatting.progressText(50_000_000, 100_000_000))
-        assertEquals("1.50 MB", UpdateFormatting.progressText(1_500_000, null))
-    }
-
     @Test fun publishedDate() {
         assertEquals("2026-11-23", UpdateFormatting.publishedDate("2026-11-23T23:31:21Z"))
         assertNull(UpdateFormatting.publishedDate(null))

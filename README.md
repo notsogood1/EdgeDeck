@@ -31,7 +31,7 @@
 
 ### Latest release
 
-**Latest release: v0.2.0** — [release notes](docs/RELEASE_NOTES_v0.2.0.md) |
+**Latest release: v0.2.1** — [release notes](docs/RELEASE_NOTES_v0.2.1.md) |
 [download from GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases/latest) |
 [all releases](https://github.com/notsogood1/EdgeDeck/releases)
 
@@ -53,17 +53,22 @@ EdgeDeck reports what it can prove and nothing more. A backend is only shown as 
 runtime said so, a metric it cannot measure is shown as *Unavailable* (never 0), and a failed backend is
 never silently replaced by another one.
 
-### What's new in v0.2.0
+### What's new in v0.2.1
+
+* **No more in-app installation:** the update check shows the new version, its notes and SHA-256 and opens
+  the GitHub release page; EdgeDeck no longer downloads or installs APKs (`REQUEST_INSTALL_PACKAGES` and the
+  update `FileProvider` removed). Unused Play Core, WorkManager and Room components are stripped from the
+  manifest.
+
+### v0.2.0
 
 * **Hugging Face model browser:** search and sort `.litertlm` models in the app, then download with
   resume and SHA-256 verification into the existing import flow.
-* **In-app updates from GitHub Releases:** only when you ask (or opt in), with SHA-256, package-name and
-  signing-certificate checks, installed through the standard Android update prompt.
-* **Release-signed build `com.edgedeck.app`:** in-place updates work from v0.2.0 onward.
+* **Release-signed build `com.edgedeck.app`:** release builds signed with the same key update in place.
 * **Chat quick model switcher** with per-model backend, generation parameters and system prompt.
 * **Simpler backend ladder** and **target SoC from the bundle's LiteRT build stamp**.
 
-Full details: [Release notes v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
+Full details: [Release notes v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
 
 ---
 
@@ -203,6 +208,7 @@ committed.
 | [Known limitations](docs/KNOWN_LIMITATIONS.md) | What is unverified, and what is by design |
 | [Test results](docs/TEST_RESULTS.md) | Build and unit test results |
 | [aapt2 on ARM64](docs/AAPT2_ARM64.md) | Building aapt2 natively for a linux-arm64 build host |
+| [Release notes v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) | What's new in v0.2.1 |
 | [Release notes v0.2.0](docs/RELEASE_NOTES_v0.2.0.md) | What's new in v0.2.0 |
 | [Release notes v0.1.0](docs/RELEASE_NOTES_v0.1.0.md) | First release (debug build) |
 

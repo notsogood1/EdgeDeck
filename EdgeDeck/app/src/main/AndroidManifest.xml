@@ -3,11 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Local-first: inference is fully on-device; no telemetry. INTERNET is used ONLY for
-         user-initiated actions: browsing/downloading models from Hugging Face and checking/
-         downloading EdgeDeck updates from GitHub Releases. -->
+         user-initiated actions: browsing/downloading models from Hugging Face and checking GitHub
+         Releases for a newer EdgeDeck version. EdgeDeck never downloads or installs APKs (v0.2.1+). -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- In-app updates: hand the downloaded, verified APK to the system installer. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- androidx.work (pulled in by com.google.ai.edge.litert:litert-api) merges these; EdgeDeck
          schedules no background work, so they are removed. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
@@ -30,16 +28,6 @@
             android:name="libOpenCL.so"
             android:required="false" />
 
-        <!-- Serves downloaded update APKs (filesDir/updates) to the system package installer. -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.updates"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/update_paths" />
-        </provider>
 
         <activity
             android:name=".MainActivity"
@@ -50,5 +38,36 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Components merged from transitive dependencies of LiteRT 2.4.0 that EdgeDeck never uses
+             (no LiteRT/LiteRT-LM class references them). Removed to keep the app's surface minimal. -->
+
+        <!-- Google Play Core asset delivery (com.google.android.play:asset-delivery / core-common) -->
+        <service android:name="com.google.android.play.core.assetpacks.AssetPackExtractionService" tools:node="remove" />
+        <service android:name="com.google.android.play.core.assetpacks.ExtractionForegroundService" tools:node="remove" />
+        <receiver android:name="com.google.android.play.core.assetpacks.SessionStateBroadcastReceiver" tools:node="remove" />
+        <activity android:name="com.google.android.play.core.common.PlayCoreDialogWrapperActivity" tools:node="remove" />
+
+        <!-- androidx.work (WorkManager): no background work is scheduled -->
+        <service android:name="androidx.work.impl.background.systemalarm.SystemAlarmService" tools:node="remove" />
+        <service android:name="androidx.work.impl.background.systemjob.SystemJobService" tools:node="remove" />
+        <service android:name="androidx.work.impl.foreground.SystemForegroundService" tools:node="remove" />
+        <receiver android:name="androidx.work.impl.utils.ForceStopRunnable$BroadcastReceiver" tools:node="remove" />
+        <receiver android:name="androidx.work.impl.background.systemalarm.ConstraintProxy$BatteryChargingProxy" tools:node="remove" />
+        <receiver android:name="androidx.work.impl.background.systemalarm.ConstraintProxy$BatteryNotLowProxy" tools:node="remove" />
+        <receiver android:name="androidx.work.impl.background.systemalarm.ConstraintProxy$StorageNotLowProxy" tools:node="remove" />
+        <receiver android:name="androidx.work.impl.background.systemalarm.ConstraintProxy$NetworkStateProxy" tools:node="remove" />
+        <receiver android:name="androidx.work.impl.background.systemalarm.RescheduleReceiver" tools:node="remove" />
+        <receiver android:name="androidx.work.impl.background.systemalarm.ConstraintProxyUpdateReceiver" tools:node="remove" />
+        <receiver android:name="androidx.work.impl.diagnostics.DiagnosticsReceiver" tools:node="remove" />
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            tools:node="merge">
+            <meta-data android:name="androidx.work.WorkManagerInitializer" tools:node="remove" />
+        </provider>
+
+        <!-- androidx.room multi-instance invalidation -->
+        <service android:name="androidx.room.MultiInstanceInvalidationService" tools:node="remove" />
     </application>
 </manifest>

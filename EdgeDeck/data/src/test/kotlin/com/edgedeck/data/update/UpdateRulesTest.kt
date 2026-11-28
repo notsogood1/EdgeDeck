@@ -1,9 +1,7 @@
 package com.edgedeck.data.update
 
-import com.edgedeck.domain.ApkFacts
 import com.edgedeck.domain.ChecksumSource
 import com.edgedeck.domain.ExpectedChecksum
-import com.edgedeck.domain.InstalledSigningFacts
 import com.edgedeck.domain.ReleaseAsset
 import com.edgedeck.domain.ReleaseInfo
 import com.edgedeck.domain.SemVer
@@ -63,7 +61,7 @@ class UpdateRulesTest {
         assertEquals(SemVer(0, 3, 0), available.candidate.version)
         assertEquals("EdgeDeck-v0.3.0.apk", available.candidate.asset?.name)
         assertEquals(ExpectedChecksum(hashA, ChecksumSource.ASSET_DIGEST), available.candidate.checksum)
-        assertNull(available.candidate.blocker)
+        assertNull(available.candidate.note)
     }
 
     @Test fun sameOrOlderReleaseIsUpToDate() {
@@ -94,18 +92,18 @@ class UpdateRulesTest {
         assertTrue((result as UpdateAvailability.Unavailable).reason.contains("nightly"))
     }
 
-    @Test fun missingChecksumBlocksInstall() {
+    @Test fun missingChecksumIsNoted() {
         val r = release("v0.3.0", assets = listOf(asset("EdgeDeck-v0.3.0.apk", digest = null)))
         val candidate = (UpdateRules.evaluate("0.2.0", listOf(r), false) as UpdateAvailability.Available).candidate
         assertNull(candidate.checksum)
-        assertTrue(candidate.blocker!!.contains("SHA-256"))
+        assertTrue(candidate.note!!.contains("SHA-256"))
     }
 
-    @Test fun missingApkBlocksInstall() {
+    @Test fun missingApkIsNoted() {
         val r = release("v0.3.0", assets = listOf(asset("EdgeDeck-v0.3.0-debug.apk", "sha256:$hashA")))
         val candidate = (UpdateRules.evaluate("0.2.0", listOf(r), false) as UpdateAvailability.Available).candidate
         assertNull(candidate.asset)
-        assertNotNull(candidate.blocker)
+        assertNotNull(candidate.note)
     }
 
     // --- Asset selection ---
@@ -175,61 +173,6 @@ class UpdateRulesTest {
         )
     }
 
-    @Test fun checksumCheck() {
-        val expected = ExpectedChecksum(hashA, ChecksumSource.ASSET_DIGEST)
-        assertTrue(UpdateRules.checksumCheck(expected, hashA.uppercase()).passed)
-        assertFalse(UpdateRules.checksumCheck(expected, hashB).passed)
-    }
-
-    // --- Package / signer / version decision ---
-
-    private val installed = InstalledSigningFacts("com.edgedeck.app", 2, setOf(hashA))
-    private fun apk(
-        pkg: String = "com.edgedeck.app",
-        code: Long = 3,
-        signers: Set<String> = setOf(hashA),
-        history: List<String> = emptyList(),
-    ) = ApkFacts(pkg, code, "0.3.0", signers, history)
-
-    @Test fun matchingApkPassesAllChecks() {
-        val checks = UpdateRules.verifyApk(apk(), installed)
-        assertEquals(listOf("Package", "Signer", "Version code"), checks.map { it.label })
-        assertTrue(checks.all { it.passed })
-    }
-
-    @Test fun differentSignerFails() {
-        val checks = UpdateRules.verifyApk(apk(signers = setOf(hashB)), installed)
-        assertFalse(checks.single { it.label == "Signer" }.passed)
-    }
-
-    @Test fun rotatedSignerWithLineagePasses() {
-        val checks = UpdateRules.verifyApk(apk(signers = setOf(hashB), history = listOf(hashA, hashB)), installed)
-        assertTrue(checks.single { it.label == "Signer" }.passed)
-    }
-
-    @Test fun unreadableSignerFails() {
-        assertFalse(UpdateRules.verifyApk(apk(signers = emptySet()), installed).single { it.label == "Signer" }.passed)
-        val noInstalled = installed.copy(currentSignersSha256 = emptySet())
-        assertFalse(UpdateRules.verifyApk(apk(), noInstalled).single { it.label == "Signer" }.passed)
-    }
-
-    @Test fun notHigherVersionCodeFails() {
-        assertFalse(UpdateRules.verifyApk(apk(code = 2), installed).single { it.label == "Version code" }.passed)
-        assertFalse(UpdateRules.verifyApk(apk(code = 1), installed).single { it.label == "Version code" }.passed)
-    }
-
-    @Test fun debugInstallCannotTakeReleaseInPlace() {
-        val debug = InstalledSigningFacts("com.edgedeck.app.debug", 1, setOf(hashB))
-        val pkg = UpdateRules.verifyApk(apk(), debug).single { it.label == "Package" }
-        assertFalse(pkg.passed)
-        assertTrue(pkg.detail.contains("debug build"))
-    }
-
-    @Test fun unparseableApkFails() {
-        val checks = UpdateRules.verifyApk(null, installed)
-        assertEquals(1, checks.size)
-        assertFalse(checks[0].passed)
-    }
 
     @Test fun notesExcerptCutsLongText() {
         val long = (1..100).joinToString("\n") { "line $it with some text" }

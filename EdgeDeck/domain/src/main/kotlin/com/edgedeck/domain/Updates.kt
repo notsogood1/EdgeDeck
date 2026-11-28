@@ -120,12 +120,15 @@ data class UpdateCandidate(
     val asset: ReleaseAsset?,
     val checksum: ExpectedChecksum?,
 ) {
-    /** Why this release cannot be downloaded and installed by EdgeDeck, or null if it can. */
-    val blocker: String?
+    /**
+     * Why the release cannot be identified for a manual download, or null. EdgeDeck never downloads or
+     * installs APKs itself (v0.2.1+); it shows the asset name and SHA-256 and opens the release page.
+     */
+    val note: String?
         get() = when {
             asset == null -> "This release has no EdgeDeck-*.apk (non-debug) asset."
             checksum == null -> "No SHA-256 checksum is published for ${asset.name} (no asset digest and no " +
-                "\"SHA-256: `<hex>`\" line in the release notes). EdgeDeck will not install an unverifiable APK."
+                "\"SHA-256: `<hex>`\" line in the release notes). Verify the file another way before installing."
             else -> null
         }
 }
@@ -134,31 +137,6 @@ sealed interface UpdateAvailability {
     data class UpToDate(val latest: ReleaseInfo, val latestVersion: SemVer) : UpdateAvailability
     data class Available(val candidate: UpdateCandidate) : UpdateAvailability
     data class Unavailable(val reason: String) : UpdateAvailability
-}
-
-/** Facts read from a downloaded APK (PackageManager.getPackageArchiveInfo). */
-data class ApkFacts(
-    val packageName: String,
-    val versionCode: Long,
-    val versionName: String?,
-    /** SHA-256 (lower-case hex) of the certificates that sign the APK contents. */
-    val currentSignersSha256: Set<String>,
-    /** Signing certificate lineage (oldest first) when the APK uses v3 key rotation; may be empty. */
-    val signerHistorySha256: List<String>,
-)
-
-/** Facts about the installed package that an in-place update must match. */
-data class InstalledSigningFacts(
-    val packageName: String,
-    val versionCode: Long,
-    val currentSignersSha256: Set<String>,
-)
-
-data class VerificationCheck(val label: String, val passed: Boolean, val detail: String)
-
-data class ApkVerification(val checks: List<VerificationCheck>) {
-    /** Installing is allowed only if every check ran and passed. */
-    val allPassed: Boolean get() = checks.isNotEmpty() && checks.all { it.passed }
 }
 
 object UpdateRules {
@@ -171,7 +149,7 @@ object UpdateRules {
     private val SUM_LINE = Regex("""(?i)^\s*`?([0-9a-f]{64})`?\s+\*?`?([^\s`]+)`?\s*$""")
 
     /**
-     * Picks the APK to install: names like `EdgeDeck-*.apk`, fully uploaded, never a debug build.
+     * Picks the APK a user would install: names like `EdgeDeck-*.apk`, fully uploaded, never a debug build.
      * Preference: name containing "release", then the shortest name, then alphabetical.
      */
     fun selectApkAsset(assets: List<ReleaseAsset>): ReleaseAsset? =
@@ -262,81 +240,6 @@ object UpdateRules {
         if (text.length <= maxChars) return text
         val cut = text.lastIndexOf('\n', maxChars).takeIf { it > maxChars / 2 } ?: maxChars
         return text.substring(0, cut).trimEnd() + "\n…"
-    }
-
-    fun checksumCheck(expected: ExpectedChecksum, actualSha256Hex: String): VerificationCheck {
-        val source = when (expected.source) {
-            ChecksumSource.ASSET_DIGEST -> "GitHub asset digest"
-            ChecksumSource.RELEASE_NOTES -> "release notes"
-        }
-        val ok = expected.sha256Hex.equals(actualSha256Hex, ignoreCase = true)
-        return VerificationCheck(
-            label = "SHA-256",
-            passed = ok,
-            detail = if (ok) {
-                "Matches $source (${shortHash(actualSha256Hex)})."
-            } else {
-                "Mismatch: file ${shortHash(actualSha256Hex)}, $source ${shortHash(expected.sha256Hex)}. Download discarded."
-            },
-        )
-    }
-
-    /**
-     * Package / signer / version checks that decide whether Android can update the installed app in place.
-     * [apk] null means the file could not be parsed as an APK.
-     */
-    fun verifyApk(apk: ApkFacts?, installed: InstalledSigningFacts): List<VerificationCheck> {
-        if (apk == null) {
-            return listOf(VerificationCheck("APK", false, "The downloaded file could not be read as an Android package."))
-        }
-        val packageCheck = if (apk.packageName == installed.packageName) {
-            VerificationCheck("Package", true, apk.packageName)
-        } else {
-            val debugNote = if (installed.packageName.endsWith(".debug") &&
-                installed.packageName.removeSuffix(".debug") == apk.packageName
-            ) {
-                " This is the debug build; it cannot be updated in place. Install the release build once " +
-                    "(it installs as a separate app); later releases then update it in place."
-            } else {
-                ""
-            }
-            VerificationCheck(
-                "Package",
-                false,
-                "APK is ${apk.packageName}, installed app is ${installed.packageName}. In-place update impossible.$debugNote",
-            )
-        }
-        val signerCheck = when {
-            apk.currentSignersSha256.isEmpty() ->
-                VerificationCheck("Signer", false, "The APK's signing certificate could not be read.")
-            installed.currentSignersSha256.isEmpty() ->
-                VerificationCheck("Signer", false, "The installed app's signing certificate could not be read.")
-            apk.currentSignersSha256 == installed.currentSignersSha256 ->
-                VerificationCheck("Signer", true, "Same certificate (${apk.currentSignersSha256.joinToString { shortHash(it) }}).")
-            apk.signerHistorySha256.containsAll(installed.currentSignersSha256) ->
-                VerificationCheck(
-                    "Signer",
-                    true,
-                    "Rotated key; lineage includes the installed certificate " +
-                        "(${installed.currentSignersSha256.joinToString { shortHash(it) }}).",
-                )
-            else -> VerificationCheck(
-                "Signer",
-                false,
-                "Signed with a different key (${apk.currentSignersSha256.joinToString { shortHash(it) }}, installed " +
-                    "${installed.currentSignersSha256.joinToString { shortHash(it) }}). Android would refuse an in-place update.",
-            )
-        }
-        val versionCheck = if (apk.versionCode > installed.versionCode) {
-            VerificationCheck("Version code", true, "${apk.versionCode} > installed ${installed.versionCode}.")
-        } else {
-            VerificationCheck(
-                "Version code",
-                false,
-                "APK version code ${apk.versionCode} is not higher than installed ${installed.versionCode}.",
-            )
-        }
-        return listOf(packageCheck, signerCheck, versionCheck)
     }
 
     fun shortHash(hex: String): String = if (hex.length > 16) hex.take(16).lowercase() + "…" else hex.lowercase()

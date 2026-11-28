@@ -26,10 +26,10 @@ What is unverified in EdgeDeck v0.2.0, what is limited by design, and what to ex
 
 | Topic | Limitation |
 | :--- | :--- |
-| **`INTERNET` permission** | Present from v0.2.0, used only for user-initiated actions: Hugging Face browse/download and GitHub Releases update check/download (or an update check on start, if the user opts in). No telemetry, analytics or background traffic, but the permission itself is granted at install like for any Android app |
-| **Signing key continuity** | In-place updates require every future release to be signed with the same release key as v0.2.0. If that key were lost, users would have to uninstall and reinstall (losing app data). The updater refuses an APK whose package name or signing certificate does not match the installed app |
+| **`INTERNET` permission** | Present from v0.2.0, used only for user-initiated actions: Hugging Face browse/download and the GitHub Releases update check (or a check on start, if the user opts in). No telemetry, analytics or background traffic, but the permission itself is granted at install like for any Android app |
+| **Signing key continuity** | In-place updates require every future release to be signed with the same release key as v0.2.0. If that key were lost, users would have to uninstall and reinstall (losing app data). Android itself refuses an update signed with a different key |
 | **v0.1.0 → v0.2.0** | v0.1.0 was a debug build (`com.edgedeck.app.debug`, debug key). It cannot update in place to `com.edgedeck.app`; a one-time install of the release build is needed. The apps coexist and do not share data, so models must be imported again |
-| **Install permission** | Installing an update needs the user to allow EdgeDeck to install unknown apps (`REQUEST_INSTALL_PACKAGES`) and to confirm Android's standard prompt. Nothing installs silently |
+| **Updates are manual** | From v0.2.1 EdgeDeck only checks for a newer release and opens its GitHub page; download the APK in the browser, compare the SHA-256 shown in the app, and install it with Android's installer. v0.2.0 (which could install updates itself) was flagged "Harmful app blocked" by Google Play Protect on a Pixel; whether v0.2.1 passes is untested |
 | **Downloads need space** | A Hugging Face download needs room for the file plus 64 MiB headroom in app storage |
 
 ---

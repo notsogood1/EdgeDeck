@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-Step-by-step ADB install of the EdgeDeck v0.2.0 release APK on a Pixel 10, plus how to check whether the
+Step-by-step ADB install of the EdgeDeck v0.2.1 release APK on a Pixel 10, plus how to check whether the
 Tensor G5 TPU/NPU actually runs and what to send back.
 
 > [!IMPORTANT]
@@ -42,8 +42,8 @@ Set `APK` to the release asset you downloaded, and check its SHA-256 against the
 
 
 ```bash
-APK=~/Downloads/EdgeDeck-v0.2.0.apk              # the release asset's file name
-sha256sum "$APK"                                 # must match RELEASE_NOTES_v0.2.0.md
+APK=~/Downloads/EdgeDeck-v0.2.1.apk              # the release asset's file name
+sha256sum "$APK"                                 # must match RELEASE_NOTES_v0.2.1.md
 adb install -r "$APK"
 adb shell am start -n com.edgedeck.app/.MainActivity
 adb shell pm dump com.edgedeck.app | grep -i nativeLibraryDir
@@ -56,7 +56,7 @@ need the debug build (`com.edgedeck.app.debug`, built with `./gradlew assembleDe
 > [!NOTE]
 > **v0.1.0 users:** the v0.1.0 debug build (`com.edgedeck.app.debug`) cannot be updated in place to
 > `com.edgedeck.app`. Install the release APK once; both apps can stay installed side by side. Their data is
-> separate. Later updates can come from inside the app (Settings).
+> separate. Later release builds install over it in place (same key); Settings > Updates tells you when one exists.
 
 ---
 
@@ -142,8 +142,12 @@ Run the same prompt three times, explicitly choosing CPU, GPU, then TPU/NPU (sep
 
 ## 8. Optional: in-app update check
 
-Settings > check for updates. With v0.2.0 being the latest release, EdgeDeck should report that it is up to date.
-No network request should happen unless you start the check or opted in to checks on start.
+Settings > Check for updates. With v0.2.1 being the latest release, EdgeDeck should report that it is up to date;
+when a newer release exists it shows its SHA-256 and an **Open release page** button (EdgeDeck never downloads or
+installs APKs itself). No network request should happen unless you start the check or opted in to checks on start.
+
+> **Play Protect:** v0.2.0 was blocked as "Harmful app" on a Pixel. If v0.2.1 is flagged too, note the exact
+> wording; "More details → Install anyway" or a Play Protect appeal are the options.
 
 ---
 

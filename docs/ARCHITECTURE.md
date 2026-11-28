@@ -119,12 +119,13 @@ On completion, stop, error or cancellation, `finish()` re-reads the conversation
 `DataStorePerformanceLogRepository` keeps the newest 500. `PerformanceViewModel` builds the screen from the log
 and polls `DeviceProbe.snapshot()` once per second only while the screen is visible.
 
-### In-app update (v0.2.0)
+### Update check (v0.2.1)
 
 Runs only when the user asks, or on app start if the user opted in. EdgeDeck queries the latest GitHub Release
-of `notsogood1/EdgeDeck`, downloads the APK asset to `filesDir/updates/`, verifies its SHA-256, package name
-(`com.edgedeck.app`) and signing certificate against the installed app, and hands it to the system installer
-through a `FileProvider`. Android shows its standard update prompt; nothing installs silently.
+of `notsogood1/EdgeDeck` and, if it is newer than the running version (from `BuildConfig`), shows the version,
+notes, APK file name and published SHA-256 (GitHub asset digest, or the `SHA-256:` line in the notes) and an
+**Open release page** button. EdgeDeck never downloads or installs APKs itself (in-app installation from v0.2.0
+was removed in v0.2.1); the user downloads the APK in the browser and installs it with Android's installer.
 
 ---
 
@@ -182,7 +183,6 @@ never shown as 0.
 | Metadata | `filesDir/datastore/`: `library.json`, `conversations.json`, `settings.json`, `session.json`, `performance_log.json`. One JSON DataStore per file; unreadable files are replaced with the default value |
 | Per-model settings (v0.2.0) | Stored with EdgeDeck's settings in `filesDir/datastore/` |
 | Model bytes | `filesDir/models/<id>.litertlm` (temporary `<id>.litertlm.part` during import) |
-| Update downloads (v0.2.0) | `filesDir/updates/` (exposed to the installer through `FileProvider` authority `com.edgedeck.app.updates`) |
 | Runtime cache (optional) | `cacheDir/litertlm` when `useRuntimeCacheDir` is enabled |
 | Backup | `android:allowBackup="false"` |
 
@@ -190,12 +190,15 @@ never shown as 0.
 
 ## Network and permissions
 
-Inference is fully on-device. From v0.2.0 the manifest declares:
+Inference is fully on-device. From v0.2.1 the manifest declares:
 
 | Permission | Used for |
 | :--- | :--- |
-| `android.permission.INTERNET` | Only user-initiated actions: Hugging Face browse/download, GitHub Releases update check/download |
-| `android.permission.REQUEST_INSTALL_PACKAGES` | Handing a verified update APK to the system installer |
+| `android.permission.INTERNET` | Only user-initiated actions: Hugging Face browse/download and the GitHub Releases update check |
+
+v0.2.0 also declared `REQUEST_INSTALL_PACKAGES` and an update `FileProvider`; both were removed in v0.2.1.
+Unused components merged from LiteRT's transitive dependencies (Google Play Core asset delivery, WorkManager,
+Room) are stripped with `tools:node="remove"`.
 
 There is no telemetry, analytics or background network traffic. `ACCESS_NETWORK_STATE` and the other
 `androidx.work` permissions merged in by `litert-api` are removed (`tools:node="remove"`). Models picked from
