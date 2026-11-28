@@ -1,6 +1,7 @@
 package com.edgedeck.inference
 
 import com.edgedeck.domain.BackendKind
+import com.edgedeck.domain.ModalitySupport
 import com.edgedeck.domain.ModelInspection
 import com.edgedeck.domain.ModelInspector
 import com.edgedeck.domain.NpuSocSource
@@ -25,7 +26,8 @@ class LiteRtModelInspector : ModelInspector {
         try {
             val file = File(filePath)
             if (!file.isFile) return@withContext Result.failure(IllegalArgumentException("File not found: $filePath"))
-            val base = ModelInfo.from(filePath).use { info -> read(info) }
+            val fromInfo = ModelInfo.from(filePath).use { info -> read(info) }
+            val base = ModalityResolution.apply(fromInfo, LiteRtLmBundleReader.readSectionModelTypes(file))
             Result.success(
                 SocResolution.apply(
                     base,
@@ -82,6 +84,53 @@ class LiteRtModelInspector : ModelInspector {
 
     /** Some ModelInfo getters throw for files lacking that metadata; treat that field as unknown. */
     private inline fun <T> field(read: () -> T?): T? = try { read() } catch (_: Exception) { null }
+}
+
+/**
+ * Vision/audio support: LiteRT-LM ModelInfo.inputModalities() is primary. The bundle's section list
+ * (`model_type` of each container section) is extra evidence, and the fallback when ModelInfo reports
+ * no such modality although the bundle ships the encoder; the evidence text always names the source.
+ * [ModelInspection.visionInput]/[ModelInspection.audioInput] are set to the same result.
+ */
+internal object ModalityResolution {
+    const val MODEL_INFO = "LiteRT-LM ModelInfo.inputModalities()"
+
+    fun isVisionEncoder(type: String): Boolean = type.lowercase().contains("vision_encoder")
+    fun isAudioEncoder(type: String): Boolean = type.lowercase().contains("audio_encoder")
+    private fun isVisionSection(type: String) = type.lowercase().contains("vision")
+    private fun isAudioSection(type: String) = type.lowercase().contains("audio")
+
+    fun apply(base: ModelInspection, sectionTypes: List<String>?): ModelInspection {
+        val m = resolve(base.visionInput, base.audioInput, sectionTypes)
+        return base.copy(visionInput = m.vision, audioInput = m.audio, modalities = m)
+    }
+
+    /** [sectionTypes] null = the container header could not be read. */
+    fun resolve(infoVision: Boolean, infoAudio: Boolean, sectionTypes: List<String>?): ModalitySupport {
+        val (vision, visionEvidence) = one("vision", infoVision, sectionTypes, { isVisionEncoder(it) }, { isVisionSection(it) })
+        val (audio, audioEvidence) = one("audio", infoAudio, sectionTypes, { isAudioEncoder(it) }, { isAudioSection(it) })
+        return ModalitySupport(vision, audio, visionEvidence, audioEvidence)
+    }
+
+    private fun one(
+        name: String,
+        fromInfo: Boolean,
+        sectionTypes: List<String>?,
+        isEncoder: (String) -> Boolean,
+        isRelated: (String) -> Boolean,
+    ): Pair<Boolean, String> {
+        val related = sectionTypes.orEmpty().filter(isRelated).distinct()
+        val hasEncoder = sectionTypes.orEmpty().any(isEncoder)
+        val sectionsText = related.joinToString(", ")
+        return when {
+            fromInfo && hasEncoder -> true to "$MODEL_INFO reports $name input; bundle sections: $sectionsText"
+            fromInfo -> true to "$MODEL_INFO reports $name input" +
+                if (sectionTypes == null) " (bundle sections unreadable)" else " (no $name encoder section listed in the bundle)"
+            hasEncoder -> true to "Bundle sections (fallback — $MODEL_INFO reports no $name input): $sectionsText"
+            sectionTypes == null -> false to "$MODEL_INFO reports no $name input; bundle sections unreadable"
+            else -> false to "$MODEL_INFO reports no $name input; no $name encoder section in the bundle"
+        }
+    }
 }
 
 /**

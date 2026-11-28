@@ -43,6 +43,8 @@ data class ModelInspection(
      * (TFLite metadata `LiteRtStamp`), or the file name as a marked fallback. Null = no SoC known.
      */
     val npuSocSource: NpuSocSource? = null,
+    /** Vision/audio support with evidence (ModelInfo, else bundle sections). Null = not determined. */
+    val modalities: ModalitySupport? = null,
 )
 
 @Serializable

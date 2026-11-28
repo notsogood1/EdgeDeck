@@ -3,6 +3,10 @@ package com.edgedeck.app.feature.chat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.edgedeck.app.session.SessionController
+import com.edgedeck.data.attachments.AUDIO_SAMPLE_RATE_HZ
+import com.edgedeck.data.attachments.AttachmentStore
+import com.edgedeck.data.attachments.pcmDurationMs
+import com.edgedeck.domain.Attachment
 import com.edgedeck.domain.AppSettings
 import com.edgedeck.domain.BackendKind
 import com.edgedeck.domain.BackendStatus
@@ -25,7 +29,10 @@ import com.edgedeck.domain.SettingsRepository
 import com.edgedeck.domain.effectiveBackend
 import com.edgedeck.domain.effectiveParams
 import com.edgedeck.domain.effectiveSystemPrompt
+import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -74,6 +81,7 @@ class ChatViewModel(
     private val modelSettingsRepository: ModelSettingsRepository,
     private val checker: CompatibilityChecker,
     private val deviceProbe: DeviceProbe,
+    private val attachmentStore: AttachmentStore,
 ) : ViewModel() {
 
     internal var clock: () -> Long = { System.currentTimeMillis() }
@@ -142,6 +150,146 @@ class ChatViewModel(
     private val _switch = MutableStateFlow<SwitchUi>(SwitchUi.Idle)
     val switchUi: StateFlow<SwitchUi> = _switch.asStateFlow()
 
+    // ---- Attachments --------------------------------------------------------------------
+
+    /** Image / audio support of the loaded model (null when nothing is loaded). */
+    val attachmentSupport: StateFlow<AttachmentSupport?> =
+        combine(engine.state, library.models) { state, lib -> resolveAttachmentSupport(state, lib) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Unsent attachments per conversation id. */
+    private val pendingByConversation = MutableStateFlow<Map<String, List<Attachment>>>(emptyMap())
+
+    /** Unsent attachments of the selected conversation. */
+    val pendingAttachments: StateFlow<List<Attachment>> =
+        combine(selectedId, pendingByConversation) { id, map -> id?.let { map[it] }.orEmpty() }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val importsInFlight = MutableStateFlow(0)
+    val importing: StateFlow<Boolean> = importsInFlight
+        .map { it > 0 }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private val _recording = MutableStateFlow<RecordingUi>(RecordingUi.Idle)
+    val recording: StateFlow<RecordingUi> = _recording.asStateFlow()
+
+    internal var recorderFactory: () -> PcmRecorder = { AudioRecordPcmRecorder() }
+    internal var recordingDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private var recordingJob: Job? = null
+    private var recordingStop = AtomicBoolean(false)
+
+    private val maxImages: Int get() = (settings.value ?: AppSettings()).maxNumImages.coerceIn(MaxImagesRange)
+
+    /** Shows [text] in the snackbar (used by the screen for permission / picker outcomes). */
+    fun notify(text: String) {
+        _events.trySend(ChatEvent.Message(text))
+    }
+
+    /** Imports images picked with the photo picker (content:// uri strings) into the selected chat's pending list. */
+    fun addImages(uris: List<String>) {
+        val id = selectedId.value ?: return
+        val max = maxImages
+        val (take, dropped) = limitToSlots(uris, remainingImageSlots(pendingFor(id), max))
+        if (dropped > 0) notify(maxImagesMessage(max, dropped))
+        if (take.isEmpty()) return
+        importAttachments(id, take.map { uri -> suspend { attachmentStore.importImage(uri) } })
+    }
+
+    /** Imports a photo the camera wrote to [file] (the file is deleted afterwards). */
+    fun addCameraCapture(file: File) {
+        val id = selectedId.value ?: run { file.delete(); return }
+        if (remainingImageSlots(pendingFor(id), maxImages) == 0) {
+            file.delete()
+            notify(maxImagesMessage(maxImages, 1))
+            return
+        }
+        importAttachments(id, listOf(suspend { attachmentStore.importCameraCapture(file) }))
+    }
+
+    /** Removes an unsent attachment and deletes its file. */
+    fun removePending(attachment: Attachment) {
+        val id = selectedId.value ?: return
+        pendingByConversation.update { map -> map + (id to map[id].orEmpty().filterNot { it.id == attachment.id }) }
+        viewModelScope.launch { runCatching { attachmentStore.delete(attachment) } }
+    }
+
+    /** Starts recording from the microphone (RECORD_AUDIO must already be granted). Stops by itself at 30 s. */
+    fun startRecording() {
+        val id = selectedId.value ?: return
+        if (recordingJob != null) return
+        val stop = AtomicBoolean(false)
+        recordingStop = stop
+        _recording.value = RecordingUi.Recording(0L, 0f)
+        recordingJob = viewModelScope.launch {
+            try {
+                val maxSamples = (MAX_RECORDING_MS * AUDIO_SAMPLE_RATE_HZ / 1000).toInt()
+                val samples = withContext(recordingDispatcher) {
+                    recorderFactory().record(maxSamples, shouldStop = { stop.get() }) { count, level ->
+                        _recording.value = RecordingUi.Recording(pcmDurationMs(count), level)
+                    }
+                }
+                _recording.value = RecordingUi.Saving
+                if (samples.isEmpty()) {
+                    notify("No audio was recorded.")
+                } else {
+                    val attachment = attachmentStore.saveAudio(samples, pcmDurationMs(samples.size))
+                    addToPending(id, listOf(attachment))
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                notify("Recording failed: ${t.message ?: t::class.java.simpleName}")
+            } finally {
+                _recording.value = RecordingUi.Idle
+                recordingJob = null
+            }
+        }
+    }
+
+    /** Stops recording and keeps the clip as a pending attachment. */
+    fun stopRecording() {
+        recordingStop.set(true)
+    }
+
+    /** Stops recording and discards the audio. */
+    fun cancelRecording() {
+        recordingJob?.cancel()
+    }
+
+    private fun pendingFor(id: String): List<Attachment> = pendingByConversation.value[id].orEmpty()
+
+    private fun importAttachments(conversationId: String, jobs: List<suspend () -> Attachment>) {
+        importsInFlight.update { it + 1 }
+        viewModelScope.launch {
+            try {
+                for (job in jobs) {
+                    try {
+                        addToPending(conversationId, listOf(job()))
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        notify("Could not add the image: ${t.message ?: t::class.java.simpleName}")
+                    }
+                }
+            } finally {
+                importsInFlight.update { it - 1 }
+            }
+        }
+    }
+
+    private suspend fun addToPending(conversationId: String, incoming: List<Attachment>) {
+        var rejected: List<Attachment> = emptyList()
+        pendingByConversation.update { map ->
+            val result = addPending(map[conversationId].orEmpty(), incoming, maxImages)
+            rejected = result.rejected
+            map + (conversationId to result.pending)
+        }
+        if (rejected.isNotEmpty()) {
+            notify(maxImagesMessage(maxImages, rejected.size))
+            rejected.forEach { runCatching { attachmentStore.delete(it) } }
+        }
+    }
+
     private var generationJob: Job? = null
     @Volatile private var stopRequested = false
 
@@ -206,6 +354,9 @@ class ChatViewModel(
                 generationJob?.join()
             }
             conversations.delete(id)
+            val unsent = pendingFor(id)
+            pendingByConversation.update { it - id }
+            unsent.forEach { runCatching { attachmentStore.delete(it) } }
             if (selectedId.value == id) {
                 val next = conversations.conversations.first()
                     .filter { it.id != id }
@@ -356,13 +507,22 @@ class ChatViewModel(
     fun send(text: String): Boolean {
         val conversation = current.value
         val state = engine.state.value
-        if (sendBlock(conversation, state, _generating.value, text) != null) return false
+        val attachments = conversation?.let { pendingFor(it.id) }.orEmpty()
+        val block = sendBlock(
+            conversation, state, _generating.value, text,
+            hasAttachments = attachments.isNotEmpty(),
+            attachmentsBusy = importsInFlight.value > 0 || _recording.value != RecordingUi.Idle,
+            unsupportedAttachments = unsupportedKinds(attachments, resolveAttachmentSupport(state, models.value)).isNotEmpty(),
+        )
+        if (block != null) return false
         val ready = state as EngineState.Ready
+        // The attachments now belong to the USER message.
+        pendingByConversation.update { it - conversation!!.id }
         _generating.value = true
         stopRequested = false
         generationJob = viewModelScope.launch {
             try {
-                runGeneration(conversation!!, text.trim(), ready)
+                runGeneration(conversation!!, text.trim(), ready, attachments)
             } finally {
                 _generating.value = false
                 _streaming.value = null
@@ -383,13 +543,21 @@ class ChatViewModel(
         }
     }
 
-    private suspend fun runGeneration(base: Conversation, text: String, ready: EngineState.Ready) {
+    private suspend fun runGeneration(
+        base: Conversation,
+        text: String,
+        ready: EngineState.Ready,
+        attachments: List<Attachment> = emptyList(),
+    ) {
         val now = clock()
-        val userMessage = ChatMessage(id = newId(), role = ChatRole.USER, text = text, createdAtEpochMs = now)
+        val userMessage = ChatMessage(
+            id = newId(), role = ChatRole.USER, text = text, createdAtEpochMs = now, attachments = attachments,
+        )
         val isFirstUserMessage = base.messages.none { it.role == ChatRole.USER }
+        val title = if (text.isNotBlank()) deriveTitle(text) else attachmentTitle(attachments)
         val withUser = base.copy(
             modelId = base.modelId ?: ready.modelId,
-            title = if (isFirstUserMessage) deriveTitle(text) else base.title,
+            title = if (isFirstUserMessage) title else base.title,
             messages = base.messages + userMessage,
             updatedAtEpochMs = now,
         )

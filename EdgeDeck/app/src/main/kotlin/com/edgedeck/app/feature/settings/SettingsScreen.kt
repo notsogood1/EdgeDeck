@@ -187,6 +187,49 @@ private fun EngineSection(s: AppSettings, update: ((AppSettings) -> AppSettings)
         )
         HorizontalDivider(color = Carbon.Steel)
         Setting(
+            title = "Vision backend",
+            explanation = "EngineConfig.visionBackend: where LiteRT-LM runs the vision encoder of models that take " +
+                "images (GPU, CPU or NPU). Ignored for text-only models. No automatic fallback.",
+            note = NEXT_LOAD,
+        ) {
+            MonoSegmentedControl(
+                options = VisionBackendOptions,
+                selected = s.visionBackend,
+                onSelect = { b -> update { it.copy(visionBackend = b) } },
+                label = { it.name },
+            )
+        }
+        HorizontalDivider(color = Carbon.Steel)
+        Setting(
+            title = "Audio backend",
+            explanation = "EngineConfig.audioBackend: where LiteRT-LM runs the audio encoder of models that take " +
+                "audio (CPU, GPU or NPU). Ignored for models without an audio encoder. No automatic fallback.",
+            note = NEXT_LOAD,
+        ) {
+            MonoSegmentedControl(
+                options = AudioBackendOptions,
+                selected = s.audioBackend,
+                onSelect = { b -> update { it.copy(audioBackend = b) } },
+                label = { it.name },
+            )
+        }
+        HorizontalDivider(color = Carbon.Steel)
+        Setting(
+            title = "Max images per turn",
+            explanation = "EngineConfig.maxNumImages: how many images the engine accepts in one message (1 to 8). " +
+                "The chat's photo picker and camera stop at this limit.",
+            note = NEXT_LOAD,
+            trailing = {
+                OptionDropdown(
+                    options = MaxImagesOptions,
+                    selected = s.maxNumImages,
+                    onSelect = { v -> update { it.copy(maxNumImages = v) } },
+                    label = { it.toString() },
+                )
+            },
+        )
+        HorizontalDivider(color = Carbon.Steel)
+        Setting(
             title = "Native log severity",
             explanation = "Engine.setNativeMinLogSeverity(LogSeverity): minimum level the native runtime writes to logcat.",
             note = NEXT_LOAD,
@@ -274,6 +317,9 @@ private fun SystemPromptSection(saved: String, onSave: (String) -> Unit) {
 @Composable
 private fun AboutSection() {
     SectionCard(title = "About") {
+        androidx.compose.material3.OutlinedButton(onClick = { com.edgedeck.app.feature.intro.IntroState.visible = true }) {
+            Text("How to use EdgeDeck")
+        }
         InfoRow("LiteRT-LM", "0.20.0")
         InfoRow("LiteRT", "2.4.1")
         InfoRow("Google Tensor dispatch", "2.4.1")

@@ -16,6 +16,8 @@ data class ChatMessage(
     /** True if the user stopped the generation; text is the partial output. */
     val stopped: Boolean = false,
     val error: String? = null,
+    /** Images / audio sent with this (USER) message. */
+    val attachments: List<Attachment> = emptyList(),
 )
 
 @Serializable

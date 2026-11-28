@@ -14,6 +14,10 @@ import java.io.RandomAccessFile
  *    `LiteRtStamp` whose buffer is 250 bytes: SoC manufacturer as a C string at byte 0 and SoC model
  *    as a C string at byte 125 (e.g. "Google" / "Tensor_G5" in the official Tensor_G5 Gemma 4 bundle).
  *
+ * It also lists the sections themselves ([readSections] / [readSectionModelTypes]): each section object
+ * carries `items` (KeyValuePairs) whose `model_type` string names the section, e.g.
+ * `tf_lite_vision_encoder` or `tf_lite_audio_encoder_hw` in multimodal bundles.
+ *
  * Only reads what it needs with a [RandomAccessFile]; never loads model weights.
  */
 object LiteRtLmBundleReader {
@@ -26,15 +30,50 @@ object LiteRtLmBundleReader {
     private const val DATA_TYPE_TFLITE_MODEL = 3
     private const val STAMP_KEY = "LiteRtStamp"
     private const val STAMP_MODEL_OFFSET = 125
+    private const val MODEL_TYPE_KEY = "model_type"
+    private const val VDATA_STRING_VALUE = 9
+
+    /**
+     * One entry of the container's `section_metadata.objects[]`.
+     * [modelType] is the string value of the section's `model_type` item (e.g. `tf_lite_prefill_decode`,
+     * `tf_lite_vision_encoder`, `tf_lite_audio_encoder_hw`), null when the section has none.
+     */
+    data class Section(
+        val index: Int,
+        val modelType: String?,
+        val dataType: Int,
+        val beginOffset: Long,
+        val endOffset: Long,
+    )
 
     /** Returns the first `LiteRtStamp` found in a TFLite section, or null if none / not a container. */
     fun readBuildStamp(file: File): BuildStamp? = try {
-        RandomAccessFile(file, "r").use { raf -> read(Fb(raf)) }
+        RandomAccessFile(file, "r").use { raf ->
+            val fb = Fb(raf)
+            sections(fb)?.firstNotNullOfOrNull { s ->
+                if (s.dataType != DATA_TYPE_TFLITE_MODEL) return@firstNotNullOfOrNull null
+                if (s.beginOffset < 0 || s.endOffset <= s.beginOffset || s.endOffset > fb.length) return@firstNotNullOfOrNull null
+                stampInTflite(fb, s.beginOffset, s.endOffset)?.let { (maker, model) -> BuildStamp(maker, model, s.index) }
+            }
+        }
     } catch (_: Exception) {
         null
     }
 
-    private fun read(fb: Fb): BuildStamp? {
+    /** All sections listed in the container header, or null if the file is not a readable container. */
+    fun readSections(file: File): List<Section>? = try {
+        RandomAccessFile(file, "r").use { raf -> sections(Fb(raf)) }
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * The `model_type` string of every section in header order (sections without one are skipped),
+     * as `litert-lm-peek` prints them; null if the file is not a readable container.
+     */
+    fun readSectionModelTypes(file: File): List<String>? = readSections(file)?.mapNotNull { it.modelType }
+
+    private fun sections(fb: Fb): List<Section>? {
         val magic = fb.bytes(0, MAGIC.size)
         if (!magic.contentEquals(MAGIC)) return null
         val headerEnd = fb.u64(HEADER_END_OFFSET_POS)
@@ -44,15 +83,31 @@ object LiteRtLmBundleReader {
         val root = HEADER_BEGIN + fb.u32(HEADER_BEGIN)
         val sectionMetadata = fb.tableField(root, 6) ?: return null
         val objects = fb.vectorField(sectionMetadata, 4) ?: return null
-        for (i in 0 until objects.count) {
+        return (0 until objects.count).map { i ->
             val obj = fb.vectorTable(objects, i)
             // SectionObject { items: 4, begin_offset: 6 (u64), end_offset: 8 (u64), data_type: 10 (u8) }
-            val dataType = fb.scalarField(obj, 10, 1)?.toInt() ?: 0
-            if (dataType != DATA_TYPE_TFLITE_MODEL) continue
-            val begin = fb.scalarField(obj, 6, 8) ?: continue
-            val end = fb.scalarField(obj, 8, 8) ?: continue
-            if (begin < 0 || end <= begin || end > fb.length) continue
-            stampInTflite(fb, begin, end)?.let { (maker, model) -> return BuildStamp(maker, model, i) }
+            Section(
+                index = i,
+                modelType = modelTypeOf(fb, obj),
+                dataType = fb.scalarField(obj, 10, 1)?.toInt() ?: 0,
+                beginOffset = fb.scalarField(obj, 6, 8) ?: -1L,
+                endOffset = fb.scalarField(obj, 8, 8) ?: -1L,
+            )
+        }
+    }
+
+    /**
+     * KeyValuePair { key: 4 (string), value_type: 6 (u8, VData union tag), value: 8 (table) };
+     * VData.StringValue = 9, StringValue { value: 4 (string) }.
+     */
+    private fun modelTypeOf(fb: Fb, section: Long): String? {
+        val items = fb.vectorField(section, 4) ?: return null
+        for (k in 0 until items.count) {
+            val kv = fb.vectorTable(items, k)
+            if (fb.stringField(kv, 4) != MODEL_TYPE_KEY) continue
+            if (fb.scalarField(kv, 6, 1)?.toInt() != VDATA_STRING_VALUE) return null
+            val value = fb.tableField(kv, 8) ?: return null
+            return fb.stringField(value, 4)?.takeIf { it.isNotBlank() }
         }
         return null
     }

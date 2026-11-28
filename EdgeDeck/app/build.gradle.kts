@@ -11,8 +11,8 @@ android {
         applicationId = "com.edgedeck.app"
         minSdk = 31            // LiteRT NPU requires API 31+
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.3.1"
+        versionCode = 6
+        versionName = "0.4.0"
         // GitHub repository checked for in-app updates (user-initiated).
         buildConfigField("String", "UPDATE_REPO", "\"notsogood1/EdgeDeck\"")
         ndk { abiFilters += "arm64-v8a" }   // Pixel 10 / Tensor G5; NPU is arm64-only
@@ -86,6 +86,10 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.koin.android)
     implementation(libs.koin.androidx.compose)
+    implementation(libs.camerax.core)
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.view)
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

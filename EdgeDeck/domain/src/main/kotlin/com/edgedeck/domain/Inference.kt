@@ -13,6 +13,12 @@ sealed interface EngineState {
         val loadWallMs: Long,
         /** BenchmarkInfo.initTimeInSecond if the runtime reported it. */
         val runtimeInitSec: Metric<Double>,
+        /** EngineConfig.visionBackend the engine was initialized with; null = vision encoder not enabled. */
+        val visionBackend: BackendKind? = null,
+        /** EngineConfig.audioBackend the engine was initialized with; null = audio encoder not enabled. */
+        val audioBackend: BackendKind? = null,
+        /** EngineConfig.maxNumImages passed with the vision backend; null when vision is not enabled. */
+        val maxNumImages: Int? = null,
     ) : EngineState
     /** Initialization with [backend] failed. No other backend is tried automatically. */
     data class Failed(val modelId: String, val backend: BackendKind, val message: String) : EngineState

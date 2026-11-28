@@ -93,6 +93,8 @@ class LiteRtInferenceEngine(
     private var engineEpoch = 0L
     private var loadedModel: ModelEntry? = null
     private var loadedBackend: BackendKind? = null
+    /** Vision/audio encoders the current engine was initialized with. */
+    private var loadedEncoders: EncoderPlan = EncoderPlan.NONE
     private var benchmarkEnabledForEngine = false
     private var nativeConversation: Conversation? = null
     private var conversationKey: ConversationKey? = null
@@ -139,16 +141,18 @@ class LiteRtInferenceEngine(
                 _state.value = EngineState.Loading(model.id, backend)
                 refreshStatus()
 
+                // Encoders follow the model's inspected modalities; their backends come from Settings.
+                val encoders = EncoderPlanner.plan(model.inspection, settings)
                 val result = try {
-                    initializeLocked(model, backend, settings)
+                    initializeLocked(model, backend, settings, encoders)
                 } catch (ce: CancellationException) {
                     closeNativeLocked()
                     _state.value = EngineState.Idle
                     refreshStatus()
                     throw ce
                 } catch (t: Throwable) {
-                    Log.e(TAG, "Engine init with $backend failed", t)
-                    EngineState.Failed(model.id, backend, describe(t))
+                    Log.e(TAG, "Engine init with $backend (encoders: $encoders) failed", t)
+                    EngineState.Failed(model.id, backend, EncoderPlanner.failureMessage(backend, encoders, describe(t)))
                 }
                 if (result is EngineState.Ready) generationErrors.remove(backend)
                 _state.value = result
@@ -158,7 +162,12 @@ class LiteRtInferenceEngine(
         }
     }
 
-    private fun initializeLocked(model: ModelEntry, backend: BackendKind, settings: AppSettings): EngineState {
+    private fun initializeLocked(
+        model: ModelEntry,
+        backend: BackendKind,
+        settings: AppSettings,
+        encoders: EncoderPlan,
+    ): EngineState {
         if (!File(model.filePath).isFile) {
             return EngineState.Failed(model.id, backend, "Model file not found: ${model.filePath}")
         }
@@ -175,7 +184,9 @@ class LiteRtInferenceEngine(
         // llm_npu_executor_metadata unchanged.
         val vendor = currentSocVendor()
         configureTpuHooks(model, backend, settings, vendor)
-        if (backend == BackendKind.NPU && vendor == SocVendor.QUALCOMM) configureQualcommDsp()
+        val anyNpu = backend == BackendKind.NPU ||
+            encoders.visionBackend == BackendKind.NPU || encoders.audioBackend == BackendKind.NPU
+        if (anyNpu && vendor == SocVendor.QUALCOMM) configureQualcommDsp()
 
         val cacheDir = if (settings.useRuntimeCacheDir) {
             File(context.cacheDir, "litertlm").apply { mkdirs() }.absolutePath
@@ -184,7 +195,11 @@ class LiteRtInferenceEngine(
         val config = EngineConfig(
             modelPath = model.filePath,
             backend = nativeBackend(backend, settings),
+            // Null = encoder disabled (the 0.20.0 default), so text-only models are unchanged.
+            visionBackend = encoders.visionBackend?.let { encoderBackend(it) },
+            audioBackend = encoders.audioBackend?.let { encoderBackend(it) },
             maxNumTokens = settings.maxNumTokens?.takeIf { it > 0 },
+            maxNumImages = encoders.maxNumImages,
             cacheDir = cacheDir,
         )
         val startNs = SystemClock.elapsedRealtimeNanos()
@@ -200,6 +215,7 @@ class LiteRtInferenceEngine(
         engineEpoch++
         loadedModel = model
         loadedBackend = backend
+        loadedEncoders = encoders
         benchmarkEnabledForEngine = settings.runtimeBenchmarkEnabled
         return EngineState.Ready(
             modelId = model.id,
@@ -212,11 +228,21 @@ class LiteRtInferenceEngine(
                     "Runtime benchmark disabled in Settings."
                 },
             ),
+            visionBackend = encoders.visionBackend,
+            audioBackend = encoders.audioBackend,
+            maxNumImages = encoders.maxNumImages,
         )
     }
 
     private fun nativeBackend(kind: BackendKind, settings: AppSettings): Backend = when (kind) {
         BackendKind.CPU -> Backend.CPU(threadCount = settings.cpuThreads?.takeIf { it > 0 })
+        BackendKind.GPU -> Backend.GPU()
+        BackendKind.NPU -> Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)
+    }
+
+    /** EngineConfig.visionBackend / audioBackend: plain backends as in the LiteRT-LM docs. */
+    private fun encoderBackend(kind: BackendKind): Backend = when (kind) {
+        BackendKind.CPU -> Backend.CPU()
         BackendKind.GPU -> Backend.GPU()
         BackendKind.NPU -> Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)
     }
@@ -242,6 +268,7 @@ class LiteRtInferenceEngine(
         engine = null
         loadedModel = null
         loadedBackend = null
+        loadedEncoders = EncoderPlan.NONE
     }
 
     private fun closeConversationLocked() {
@@ -255,11 +282,6 @@ class LiteRtInferenceEngine(
 
     override fun generate(conversation: ChatConversation): Flow<GenerationEvent> = flow {
         mutex.withLock {
-            val request = ChatHistoryMapper.map(conversation)
-            if (request is GenerationRequest.Invalid) {
-                emit(GenerationEvent.Error(request.reason)); return@withLock
-            }
-            request as GenerationRequest.Valid
             val eng = engine
             val ready = _state.value as? EngineState.Ready
             val backend = loadedBackend
@@ -267,6 +289,12 @@ class LiteRtInferenceEngine(
             if (eng == null || ready == null || backend == null || model == null) {
                 emit(GenerationEvent.Error("No model is loaded.")); return@withLock
             }
+            // Attachments the engine has no encoder for (or whose file is gone) fail here, never dropped.
+            val request = ChatHistoryMapper.map(conversation, loadedEncoders.support)
+            if (request is GenerationRequest.Invalid) {
+                emit(GenerationEvent.Error(request.reason)); return@withLock
+            }
+            request as GenerationRequest.Valid
 
             val params = conversation.params.validated()
             val key = ConversationKey(conversation.id, params, conversation.systemPrompt, engineEpoch)
@@ -304,7 +332,11 @@ class LiteRtInferenceEngine(
             val startNs = SystemClock.elapsedRealtimeNanos()
             try {
                 try {
-                    conv.sendMessageAsync(request.userText, callback)
+                    if (request.userMedia.isEmpty()) {
+                        conv.sendMessageAsync(request.userText, callback)
+                    } else {
+                        conv.sendMessageAsync(userContents(request.userText, request.userMedia), callback)
+                    }
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (t: Throwable) {
@@ -354,7 +386,7 @@ class LiteRtInferenceEngine(
                     val stats = StatsMapper.build(backend, firstTokenMs, totalMs, acc.chunks, runtime, tpu)
                     generationErrors.remove(backend)
                     nativeHistory = request.priorTurns +
-                        HistoryTurn(TurnRole.USER, request.userText) +
+                        request.userTurn +
                         HistoryTurn(TurnRole.MODEL, acc.text)
                     recordTelemetry(model, backend, ready, runtime, stats.runtimeDecodeTokPerSec)
                     emit(GenerationEvent.Completed(stats))
@@ -400,7 +432,9 @@ class LiteRtInferenceEngine(
             systemInstruction = key.systemPrompt.takeIf { it.isNotBlank() }?.let { Contents.of(it) },
             initialMessages = prior.map { turn ->
                 when (turn.role) {
-                    TurnRole.USER -> Message.user(turn.text)
+                    TurnRole.USER ->
+                        if (turn.media.isEmpty()) Message.user(turn.text)
+                        else Message.user(userContents(turn.text, turn.media))
                     TurnRole.MODEL -> Message.model(turn.text)
                 }
             },
@@ -587,6 +621,18 @@ class LiteRtInferenceEngine(
         const val STOP_GRACE_MS = 3_000L
 
         fun elapsedMs(startNs: Long): Long = (SystemClock.elapsedRealtimeNanos() - startNs) / 1_000_000
+
+        /** Text first, then images, then audio (see [UserContentPlan.parts]). */
+        fun userContents(text: String, media: List<TurnMedia>): Contents =
+            Contents.of(
+                UserContentPlan.parts(text, media).map { part ->
+                    when (part) {
+                        is UserPart.Text -> Content.Text(part.text)
+                        is UserPart.Image -> Content.ImageFile(part.path)
+                        is UserPart.Audio -> Content.AudioFile(part.path)
+                    }
+                },
+            )
 
         fun textOf(message: Message): String =
             message.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }

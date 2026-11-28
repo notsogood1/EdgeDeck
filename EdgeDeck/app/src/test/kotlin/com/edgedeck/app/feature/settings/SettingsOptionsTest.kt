@@ -39,4 +39,12 @@ class SettingsOptionsTest {
         assertEquals(listOf(null, 1, 2, 3, 4, 5, 6, 7, 8), CpuThreadOptions)
         assertEquals(7, NativeLogSeverities.size)
     }
+
+    @Test fun maxImagesIsClampedAndBackendOptionsListDefaultsFirst() {
+        assertEquals(8, AppSettings(maxNumImages = 20).normalized().maxNumImages)
+        assertEquals(1, AppSettings(maxNumImages = 0).normalized().maxNumImages)
+        assertEquals(com.edgedeck.domain.BackendKind.GPU, VisionBackendOptions.first())
+        assertEquals(com.edgedeck.domain.BackendKind.CPU, AudioBackendOptions.first())
+        assertEquals((1..8).toList(), MaxImagesOptions)
+    }
 }

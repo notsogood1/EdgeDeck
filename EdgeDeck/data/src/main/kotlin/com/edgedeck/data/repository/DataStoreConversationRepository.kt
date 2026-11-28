@@ -8,6 +8,9 @@ import com.edgedeck.domain.GenerationParams
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
 
 /**
@@ -18,6 +21,8 @@ class DataStoreConversationRepository(
     private val store: DataStore<ConversationsState>,
     private val clock: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** Deletes an attachment file (absolute path) of a deleted conversation. */
+    private val deleteFile: (String) -> Unit = { path -> File(path).delete() },
 ) : ConversationRepository {
 
     override val conversations: Flow<List<Conversation>> =
@@ -52,9 +57,21 @@ class DataStoreConversationRepository(
         }
     }
 
+    /** Removes the conversation and deletes its attachment files (unless another conversation still uses one). */
     override suspend fun delete(id: String) {
-        store.updateData { state -> state.copy(conversations = state.conversations.filterNot { it.id == id }) }
+        var orphaned: Set<String> = emptySet()
+        store.updateData { state ->
+            val removed = state.conversations.firstOrNull { it.id == id } ?: return@updateData state
+            val remaining = state.conversations.filterNot { it.id == id }
+            val stillUsed = remaining.flatMap { it.attachmentPaths() }.toSet()
+            orphaned = removed.attachmentPaths().toSet() - stillUsed
+            state.copy(conversations = remaining)
+        }
+        withContext(Dispatchers.IO) { orphaned.forEach { runCatching { deleteFile(it) } } }
     }
+
+    private fun Conversation.attachmentPaths(): List<String> =
+        messages.flatMap { m -> m.attachments.map { it.filePath } }
 
     private companion object {
         const val DEFAULT_TITLE = "New chat"

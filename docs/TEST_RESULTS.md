@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-Build and unit test results for EdgeDeck v0.3.1 on the Raspberry Pi 4 build host, plus what was not run.
+Build and unit test results for EdgeDeck v0.4.0 on the Raspberry Pi 4 build host, plus what was not run.
 All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, no device.
 
 ---
@@ -13,7 +13,7 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 | :--- | :--- |
 | Date | 2026-11-28 |
 | Command | `./gradlew assembleRelease assembleDebug :domain:test testDebugUnitTest --continue` |
-| Result | **BUILD SUCCESSFUL** — **304 unit tests, 0 failures, 0 errors, 0 skipped** |
+| Result | **BUILD SUCCESSFUL** — **408 unit tests, 0 failures, 0 errors, 0 skipped** |
 
 
 ---
@@ -22,19 +22,19 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 
 | Property | Value |
 | :--- | :--- |
-| Package | `com.edgedeck.app` 0.3.1 (versionCode 5) |
+| Package | `com.edgedeck.app` 0.4.0 (versionCode 6) |
 | SDK levels | minSdk 31, targetSdk 37, compileSdk 37.2 |
 | ABI | `arm64-v8a` only |
 | Signing | Release key, APK Signature Scheme v2 + v3 |
 | Native libs | `libLiteRt.so` (LiteRT 2.4.0), `liblitertlm_jni.so` (LiteRT-LM 0.20.0), `liblitert_jni.so`, `libLiteRtClGlAccelerator.so` (GPU), `libLiteRtDispatch_GoogleTensor.so` + `libLiteRtCompilerPlugin_google_tensor.so` (Tensor 2.4.0) |
-| Permissions | `INTERNET` (user-initiated Hugging Face / GitHub actions only) plus AndroidX's signature-level `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; components: `MainActivity`, androidx-startup provider, profile-installer receiver |
+| Permissions | `INTERNET` (user-initiated Hugging Face / GitHub actions), `CAMERA` and `RECORD_AUDIO` (runtime, for images/audio/Live), plus AndroidX's signature-level `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` |
 | Optional native libs | `libOpenCL.so`, `libedgetpu_util.so`, `libedgetpu_litert.so` (+ vendor entries merged from LiteRT) |
 
 | Property | Value |
 | :--- | :--- |
-| File | `EdgeDeck-v0.3.1.apk` (release build; LiteRT 2.4.1, dispatch 2.4.1; Tensor + Qualcomm dispatch, QNN 2.52.0 HTP V73–V81) |
-| Size | 130,458,101 bytes |
-| SHA-256 | `9f73c542d0c1e3bea4a8289bf349ee0ca654b6af9b51c8c786462bf8b43bba3d` |
+| File | `EdgeDeck-v0.4.0.apk` (release build; multimodal + Live mode) |
+| Size | 135,893,725 bytes |
+| SHA-256 | `42c2c0ea09bb39799ae4343e34fae9220fad357c66918ae5617d461880586d57` |
 | Signing certificate SHA-256 | `ec36495d9802860840d5039eca5ef7cd2c2105cba7a7250317a374ec63a7d483` (CN=EdgeDeck, O=EdgeDeck) |
 | `apksigner verify` | Verifies (APK Signature Scheme v3; v2 not required at minSdk 31) |
 
@@ -45,6 +45,7 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 
 | Module | Class | Tests |
 | :--- | :--- | ---: |
+| domain | AttachmentRulesTest | 4 |
 | domain | BackendStatusRulesTest | 9 |
 | domain | DefaultCompatibilityCheckerTest | 16 |
 | domain | ModelSettingsTest | 7 |
@@ -52,7 +53,9 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 | domain | SocCatalogTest | 13 |
 | domain | SocCatalogVariantSuffixTest | 1 |
 | domain | VersionsTest | 4 |
-| data | DataStoreConversationRepositoryTest | 4 |
+| domain | WavFormatTest | 4 |
+| data | AttachmentFilesTest | 11 |
+| data | DataStoreConversationRepositoryTest | 6 |
 | data | DataStoreModelLibraryRepositoryTest | 6 |
 | data | DataStoreModelSettingsRepositoryTest | 5 |
 | data | GitHubReleasesTest | 7 |
@@ -65,28 +68,36 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 | data | SimpleRepositoriesTest | 4 |
 | data | UpdateRulesTest | 20 |
 | inference | GenerationLogicTest | 14 |
-| inference | LiteRtLmBundleReaderTest | 8 |
+| inference | LiteRtLmBundleReaderTest | 16 |
+| inference | MultimodalLogicTest | 13 |
+| app | AttachmentLogicTest | 10 |
 | app | BackendStatusTextTest | 5 |
 | app | BackendVendorLabelTest | 2 |
+| app | ChatAttachmentsViewModelTest | 8 |
 | app | ChatLogicTest | 12 |
 | app | ChatModelSwitchTest | 8 |
 | app | ChatViewModelTest | 7 |
 | app | DeviceSocRowsTest | 3 |
+| app | EnergyVadTest | 10 |
 | app | FileSocHintsTest | 3 |
 | app | FormatTest | 7 |
 | app | HfBrowserLogicTest | 7 |
 | app | HfBrowserViewModelTest | 5 |
 | app | HomeStateTest | 9 |
+| app | IntroContentTest | 3 |
 | app | LibraryModelSettingsTest | 5 |
 | app | LibraryViewModelTest | 11 |
+| app | LiveControllerTest | 12 |
+| app | LiveLogicTest | 10 |
 | app | MetricsTest | 7 |
 | app | ModelSwitcherLogicTest | 7 |
 | app | NavRoutesTest | 1 |
 | app | PerformanceStateTest | 5 |
+| app | SentenceSplitterTest | 8 |
 | app | SessionControllerTest | 15 |
-| app | SettingsOptionsTest | 4 |
+| app | SettingsOptionsTest | 5 |
 | app | UpdateFormattingTest | 3 |
-| **Total** | | **304** |
+| **Total** | | **408** |
 
 `LiteRtLmBundleReaderTest.officialTensorG5BundleCarriesStamp` ran against the real 3.2 GB Tensor_G5 bundle on the build host (not skipped): `LiteRtStamp` = Google / Tensor_G5.
 
@@ -112,6 +123,12 @@ mode all pass (`toolchain/aapt2-build/smoketest.log`). AGP 9.5.3 uses it for the
 
 No inference result or metric in these docs comes from a device. The steps to collect them are in
 [Pixel 10 install](PIXEL10_INSTALL.md).
+
+---
+
+## Previous: v0.3.1 (2026-11-28)
+
+304 unit tests passing; `EdgeDeck-v0.3.1.apk`, 130,458,101 bytes, SHA-256 `9f73c542d0c1e3bea4a8289bf349ee0ca654b6af9b51c8c786462bf8b43bba3d`.
 
 ---
 

@@ -195,6 +195,8 @@ Inference is fully on-device. From v0.2.1 the manifest declares:
 | Permission | Used for |
 | :--- | :--- |
 | `android.permission.INTERNET` | Only user-initiated actions: Hugging Face browse/download and the GitHub Releases update check |
+| `android.permission.CAMERA` (v0.4.0) | Photos for vision models and Live mode; requested at runtime when used |
+| `android.permission.RECORD_AUDIO` (v0.4.0) | Voice for audio models and Live mode; requested at runtime when used |
 
 v0.2.0 also declared `REQUEST_INSTALL_PACKAGES` and an update `FileProvider`; both were removed in v0.2.1.
 Unused components merged from LiteRT's transitive dependencies (Google Play Core asset delivery, WorkManager,

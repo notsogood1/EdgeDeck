@@ -37,6 +37,8 @@ import androidx.navigation.navArgument
 import com.edgedeck.app.feature.chat.ChatScreen
 import com.edgedeck.app.feature.home.HomeScreen
 import com.edgedeck.app.feature.library.LibraryScreen
+import com.edgedeck.app.feature.live.LiveScreen
+import com.edgedeck.app.feature.live.NEW_LIVE_CONVERSATION
 import com.edgedeck.app.feature.performance.PerformanceScreen
 import com.edgedeck.app.feature.settings.SettingsScreen
 import com.edgedeck.app.ui.theme.Carbon
@@ -52,6 +54,13 @@ object Routes {
     const val SETTINGS = "settings"
 
     fun chat(conversationId: String) = "chat/$conversationId"
+
+    /** Full-screen Live mode (no bottom bar). [NEW_LIVE_CONVERSATION] creates a live conversation. */
+    const val LIVE = "live"
+    const val LIVE_WITH_ID = "live/{$CHAT_ARG}"
+    const val LIVE_NEW_ID = NEW_LIVE_CONVERSATION
+
+    fun live(conversationId: String) = "live/$conversationId"
 }
 
 private enum class Tab(
@@ -71,6 +80,7 @@ private enum class Tab(
 internal fun tabRouteFor(route: String?): String? = when {
     route == null -> null
     route == Routes.CHAT || route.startsWith("${Routes.CHAT}/") -> Routes.CHAT
+    route.startsWith("${Routes.LIVE}/") -> Routes.CHAT
     else -> route
 }
 
@@ -78,6 +88,7 @@ internal fun tabRouteFor(route: String?): String? = when {
 fun EdgeDeckNavHost(navController: NavHostController = rememberNavController()) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentTab = tabRouteFor(backStackEntry?.destination?.route)
+    val fullScreen = backStackEntry?.destination?.route?.startsWith("${Routes.LIVE}/") == true
 
     Scaffold(
         modifier = Modifier.fillMaxSize().carbonFiber(),
@@ -86,7 +97,7 @@ fun EdgeDeckNavHost(navController: NavHostController = rememberNavController()) 
         // Screens draw their own top bar (status-bar insets); the bottom bar takes the nav-bar insets.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            NavigationBar(containerColor = Carbon.NearBlack, contentColor = Carbon.White) {
+            if (!fullScreen) NavigationBar(containerColor = Carbon.NearBlack, contentColor = Carbon.White) {
                 Tab.entries.forEach { tab ->
                     val selected = currentTab == tab.route
                     NavigationBarItem(
@@ -125,6 +136,7 @@ fun EdgeDeckNavHost(navController: NavHostController = rememberNavController()) 
                 ChatScreen(
                     conversationId = null,
                     onConversationChange = { id -> navController.replaceChat(id) },
+                    onOpenLive = { id -> navController.navigate(Routes.live(id ?: Routes.LIVE_NEW_ID)) },
                 )
             }
             composable(
@@ -134,6 +146,21 @@ fun EdgeDeckNavHost(navController: NavHostController = rememberNavController()) 
                 ChatScreen(
                     conversationId = entry.arguments?.getString(Routes.CHAT_ARG),
                     onConversationChange = { id -> navController.replaceChat(id) },
+                    onOpenLive = { id -> navController.navigate(Routes.live(id ?: Routes.LIVE_NEW_ID)) },
+                )
+            }
+            composable(
+                route = Routes.LIVE_WITH_ID,
+                arguments = listOf(navArgument(Routes.CHAT_ARG) { type = NavType.StringType }),
+            ) { entry ->
+                val startId = entry.arguments?.getString(Routes.CHAT_ARG) ?: Routes.LIVE_NEW_ID
+                LiveScreen(
+                    conversationId = startId,
+                    onEnd = { id ->
+                        navController.popBackStack()
+                        // A conversation created by Live: show it in Chat instead of the one we came from.
+                        if (id != null && id != startId) navController.replaceChat(id)
+                    },
                 )
             }
             composable(Routes.PERFORMANCE) { PerformanceScreen() }

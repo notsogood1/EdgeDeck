@@ -1,5 +1,6 @@
 package com.edgedeck.app.feature.chat
 
+import com.edgedeck.app.feature.TestAttachmentStore
 import com.edgedeck.app.feature.TestChecker
 import com.edgedeck.app.feature.TestConversations
 import com.edgedeck.app.feature.TestEngine
@@ -63,7 +64,7 @@ class ChatViewModelTest {
         val session = SessionController(engine, library, settings, TestSessionState(), perfLog)
         vm = ChatViewModel(
             conversations, library, settings, perfLog, engine, session,
-            InMemoryModelSettingsRepository(), TestChecker(), TestProbe(),
+            InMemoryModelSettingsRepository(), TestChecker(), TestProbe(), TestAttachmentStore(),
         )
         var t = 1_000L
         vm.clock = { t++ }

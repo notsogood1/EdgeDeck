@@ -6,6 +6,11 @@
          user-initiated actions: browsing/downloading models from Hugging Face and checking GitHub
          Releases for a newer EdgeDeck version. EdgeDeck never downloads or installs APKs (v0.2.1+). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Multimodal chat and live mode (v0.4.0): requested at runtime only when the user taps camera / mic. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- androidx.work (pulled in by com.google.ai.edge.litert:litert-api) merges these; EdgeDeck
          schedules no background work, so they are removed. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
@@ -28,6 +33,17 @@
             android:name="libOpenCL.so"
             android:required="false" />
 
+
+        <!-- Camera captures (TakePicture) are written to cacheDir/camera and then copied into app storage. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.media"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/media_paths" />
+        </provider>
 
         <activity
             android:name=".MainActivity"

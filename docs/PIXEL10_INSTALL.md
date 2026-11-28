@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-Step-by-step ADB install of the EdgeDeck v0.3.0 release APK on a Pixel 10, plus how to check whether the
+Step-by-step ADB install of the EdgeDeck v0.4.0 release APK on a Pixel 10, plus how to check whether the
 Tensor G5 TPU/NPU actually runs and what to send back. The same APK runs on the US Galaxy S26
 (Snapdragon 8 Elite Gen 5, SM8850): see [Galaxy S26 (Snapdragon)](#10-galaxy-s26-snapdragon) at the end.
 
@@ -43,8 +43,8 @@ Set `APK` to the release asset you downloaded, and check its SHA-256 against the
 
 
 ```bash
-APK=~/Downloads/EdgeDeck-v0.3.0.apk              # the release asset's file name
-sha256sum "$APK"                                 # must match RELEASE_NOTES_v0.3.0.md
+APK=~/Downloads/EdgeDeck-v0.4.0.apk              # the release asset's file name
+sha256sum "$APK"                                 # must match RELEASE_NOTES_v0.4.0.md
 adb install -r "$APK"
 adb shell am start -n com.edgedeck.app/.MainActivity
 adb shell pm dump com.edgedeck.app | grep -i nativeLibraryDir
@@ -165,7 +165,7 @@ Open an issue on [GitHub Issues](https://github.com/notsogood1/EdgeDeck/issues) 
 
 ## 10. Galaxy S26 (Snapdragon)
 
-The same `EdgeDeck-v0.3.0.apk` installs on the US Galaxy S26/S26+/S26 Ultra (`adb install -r`). Nothing on an
+The same `EdgeDeck-v0.4.0.apk` installs on the US Galaxy S26/S26+/S26 Ultra (`adb install -r`). Nothing on an
 S26 has been tested yet.
 
 ```bash
@@ -191,6 +191,19 @@ adb logcat -v time | grep -i -E "edgedeck|litert|qnn|htp|dsp|adsp|cdsp|fastrpc" 
 
 EdgeDeck sets `ADSP_LIBRARY_PATH` to the app's native library dir (plus the vendor DSP paths) before an NPU load on
 Snapdragon; the value is logged under the `EdgeDeckInference` tag.
+
+---
+
+## 11. Images, audio and Live mode (v0.4.0)
+
+1. Import a model whose card in the Library lists **Vision** and/or **Audio** (e.g. the official
+   `gemma-4-E2B-it_Google_Tensor_G5.litertlm`, whose bundle has vision and audio encoder sections). The evidence line
+   says whether support came from `ModelInfo` or from the bundle sections.
+2. Load it, open Chat: the photo / camera / mic buttons appear only for the modalities the model has.
+3. Send a photo with a question, then a short voice clip. On failure the real error is shown (e.g. an encoder backend
+   that does not initialize — change Settings → Vision/Audio backend and reload).
+4. Tap the **Live** (waveform) button in Chat: allow camera and microphone, talk, pause — the reply is spoken.
+   Talk over it to interrupt (barge-in). Logcat tag `EdgeDeckInference` shows the encoder backends used.
 
 ---
 

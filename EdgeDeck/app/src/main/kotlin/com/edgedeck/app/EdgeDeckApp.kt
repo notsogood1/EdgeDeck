@@ -5,6 +5,10 @@ import android.os.Build
 import android.util.Log
 import com.edgedeck.app.di.appModule
 import com.edgedeck.app.feature.libraryChatModule
+import com.edgedeck.data.attachments.AttachmentStore
+import com.edgedeck.data.attachments.attachmentModule
+import com.edgedeck.app.feature.live.liveModule
+import kotlinx.coroutines.flow.first
 import com.edgedeck.data.di.dataModule
 import com.edgedeck.data.library.DataStoreModelLibraryRepository
 import com.edgedeck.data.modelsettings.modelSettingsModule
@@ -23,6 +27,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
+import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 
 class EdgeDeckApp : Application() {
@@ -34,7 +39,7 @@ class EdgeDeckApp : Application() {
         DeviceSocHolder.soc = SocCatalog.identify(Build.SOC_MANUFACTURER.orEmpty(), Build.SOC_MODEL.orEmpty())
         startKoin {
             androidContext(this@EdgeDeckApp)
-            modules(dataModule, modelSettingsModule, inferenceModule, appModule, libraryChatModule, updateModule, updateUiModule, huggingFaceModule, huggingFaceUiModule)
+            modules(dataModule, attachmentModule, modelSettingsModule, inferenceModule, appModule, libraryChatModule, updateModule, updateUiModule, huggingFaceModule, huggingFaceUiModule, liveModule)
         }
         // Update check at launch only if the user opted in (no-op otherwise).
         get<UpdateManager>().checkOnLaunchIfEnabled()
@@ -45,6 +50,21 @@ class EdgeDeckApp : Application() {
                 runCatching { library.recover() }
                     .onSuccess { if (it.removedPartials + it.adoptedOrphans + it.removedDuplicates > 0) Log.i(TAG, "Library recovery: $it") }
                     .onFailure { Log.w(TAG, "Library recovery failed", it) }
+                // v0.4.0: entries inspected before vision/audio detection existed have no modality evidence;
+                // re-inspect them once so their image/audio support comes from the model file.
+                runCatching {
+                    library.models.first().filter { it.inspection != null && it.inspection?.modalities == null }
+                        .forEach { library.reinspect(it.id) }
+                }.onFailure { Log.w(TAG, "Modality re-inspection failed", it) }
+            }
+        }
+        // Attachment cleanup: delete chat media no conversation references (unsent picks from a killed process).
+        // No-op unless attachmentModule is loaded.
+        GlobalContext.get().getOrNull<AttachmentStore>()?.let { store ->
+            appScope.launch {
+                runCatching { store.cleanupUnreferenced() }
+                    .onSuccess { if (it > 0) Log.i(TAG, "Attachment cleanup: removed $it unreferenced files") }
+                    .onFailure { Log.w(TAG, "Attachment cleanup failed", it) }
             }
         }
     }

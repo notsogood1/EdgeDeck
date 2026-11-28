@@ -4,6 +4,8 @@ import com.edgedeck.domain.BackendKind
 import com.edgedeck.domain.ModelInspection
 import com.edgedeck.domain.NpuSocSource
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -110,5 +112,93 @@ class LiteRtLmBundleReaderTest {
         val stamp = LiteRtLmBundleReader.readBuildStamp(file)
         assertEquals("Google", stamp?.socManufacturer)
         assertEquals("Tensor_G5", stamp?.socModel)
+    }
+
+    // ---- section list (model_type) and modality evidence
+
+    private fun resource(name: String): File =
+        File(requireNotNull(javaClass.classLoader?.getResource("fixtures/$name")) { "fixture $name missing" }.toURI())
+
+    @Test fun readsSectionModelTypesFromStampFixture() {
+        assertEquals(listOf("tf_lite_prefill_decode"), LiteRtLmBundleReader.readSectionModelTypes(fixture()))
+        val sections = LiteRtLmBundleReader.readSections(fixture())!!
+        assertEquals(1, sections.size)
+        assertEquals(3, sections[0].dataType)
+    }
+
+    /** Built by tools/make_multimodal_fixture.py with litert_lm_builder. */
+    @Test fun readsMultimodalSectionTypes() {
+        assertEquals(
+            listOf(
+                "tf_lite_prefill_decode", "tf_lite_vision_encoder", "tf_lite_vision_adapter",
+                "tf_lite_audio_encoder_hw", "tf_lite_audio_adapter",
+            ),
+            LiteRtLmBundleReader.readSectionModelTypes(resource("sections_multimodal.litertlm")),
+        )
+        // No LiteRtStamp in these sections.
+        assertNull(LiteRtLmBundleReader.readBuildStamp(resource("sections_multimodal.litertlm")))
+    }
+
+    @Test fun sectionListNullForNonContainers() {
+        val junk = temp.newFile("junk2.litertlm").apply { writeBytes(ByteArray(64) { it.toByte() }) }
+        assertNull(LiteRtLmBundleReader.readSectionModelTypes(junk))
+        val truncated = temp.newFile("cut2.litertlm").apply { writeBytes(fixture().readBytes().copyOf(200)) }
+        assertNull(LiteRtLmBundleReader.readSectionModelTypes(truncated))
+        assertNull(LiteRtLmBundleReader.readSectionModelTypes(File(temp.root, "missing.litertlm")))
+    }
+
+    @Test fun modalityFromModelInfoWithSectionEvidence() {
+        val types = LiteRtLmBundleReader.readSectionModelTypes(resource("sections_multimodal.litertlm"))
+        val m = ModalityResolution.resolve(infoVision = true, infoAudio = true, sectionTypes = types)
+        assertTrue(m.vision); assertTrue(m.audio)
+        assertTrue(m.visionEvidence, m.visionEvidence.startsWith(ModalityResolution.MODEL_INFO))
+        assertTrue(m.visionEvidence.contains("tf_lite_vision_encoder, tf_lite_vision_adapter"))
+        assertTrue(m.audioEvidence.contains("tf_lite_audio_encoder_hw, tf_lite_audio_adapter"))
+    }
+
+    @Test fun modalityFallsBackToSectionsAndMarksSource() {
+        val types = listOf("tf_lite_prefill_decode", "tf_lite_vision_encoder", "tf_lite_audio_adapter")
+        val m = ModalityResolution.resolve(infoVision = false, infoAudio = false, sectionTypes = types)
+        assertTrue(m.vision)
+        assertTrue(m.visionEvidence, m.visionEvidence.startsWith("Bundle sections (fallback"))
+        // An adapter without an encoder is not audio support.
+        assertFalse(m.audio)
+        assertTrue(m.audioEvidence.contains("no audio encoder section"))
+    }
+
+    @Test fun modalityTextOnlyAndUnreadableSections() {
+        val textOnly = ModalityResolution.resolve(false, false, listOf("tf_lite_prefill_decode"))
+        assertFalse(textOnly.vision); assertFalse(textOnly.audio)
+        val unreadable = ModalityResolution.resolve(false, true, null)
+        assertFalse(unreadable.vision)
+        assertTrue(unreadable.visionEvidence.contains("unreadable"))
+        assertTrue(unreadable.audio)
+        assertTrue(unreadable.audioEvidence.contains("unreadable"))
+    }
+
+    @Test fun modalityApplyKeepsInputFlagsConsistent() {
+        val base = inspection()
+        val applied = ModalityResolution.apply(base, listOf("tf_lite_vision_encoder", "tf_lite_audio_encoder"))
+        assertTrue(applied.visionInput); assertTrue(applied.audioInput)
+        assertEquals(applied.visionInput, applied.modalities!!.vision)
+        assertEquals(applied.audioInput, applied.modalities!!.audio)
+        val none = ModalityResolution.apply(base, emptyList())
+        assertFalse(none.visionInput); assertFalse(none.audioInput)
+        assertFalse(none.modalities!!.vision)
+    }
+
+    /** Runs only where the official bundle is present (set EDGEDECK_G5_BUNDLE or use ~/edgedeck/inspect). */
+    @Test fun officialTensorG5BundleListsVisionAndAudioSections() {
+        val path = System.getenv("EDGEDECK_G5_BUNDLE")
+            ?: "${System.getProperty("user.home")}/edgedeck/inspect/gemma-4-E2B-it_Google_Tensor_G5.litertlm"
+        val file = File(path)
+        assumeTrue("official bundle not present", file.isFile)
+        val types = LiteRtLmBundleReader.readSectionModelTypes(file)!!
+        for (t in listOf("tf_lite_prefill_decode", "tf_lite_vision_encoder", "tf_lite_vision_adapter",
+            "tf_lite_audio_encoder_hw", "tf_lite_audio_adapter")) {
+            assertTrue("$t missing from $types", t in types)
+        }
+        val m = ModalityResolution.resolve(false, false, types)
+        assertTrue(m.vision); assertTrue(m.audio)
     }
 }

@@ -100,14 +100,33 @@ fun generationRecord(
 }
 
 /** Why Send is disabled (null = allowed). */
-enum class SendBlock { NoConversation, EmptyInput, Generating, EngineNotReady, ModelMismatch }
+enum class SendBlock {
+    NoConversation, EmptyInput, Generating, EngineNotReady, ModelMismatch,
+    /** An attachment is still being imported or recorded. */
+    AttachmentsBusy,
+    /** A pending attachment needs a modality the loaded model does not have. */
+    UnsupportedAttachment,
+}
 
-fun sendBlock(conversation: Conversation?, engine: EngineState, generating: Boolean, input: String): SendBlock? = when {
+/**
+ * Text may be empty when the message has attachments ([hasAttachments]); it is then sent as an empty string.
+ */
+fun sendBlock(
+    conversation: Conversation?,
+    engine: EngineState,
+    generating: Boolean,
+    input: String,
+    hasAttachments: Boolean = false,
+    attachmentsBusy: Boolean = false,
+    unsupportedAttachments: Boolean = false,
+): SendBlock? = when {
     conversation == null -> SendBlock.NoConversation
     generating -> SendBlock.Generating
     engine !is EngineState.Ready -> SendBlock.EngineNotReady
     conversation.modelId != null && conversation.modelId != engine.modelId -> SendBlock.ModelMismatch
-    input.isBlank() -> SendBlock.EmptyInput
+    attachmentsBusy -> SendBlock.AttachmentsBusy
+    unsupportedAttachments -> SendBlock.UnsupportedAttachment
+    input.isBlank() && !hasAttachments -> SendBlock.EmptyInput
     else -> null
 }
 

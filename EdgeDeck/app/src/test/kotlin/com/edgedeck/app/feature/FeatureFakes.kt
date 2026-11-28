@@ -1,6 +1,9 @@
 package com.edgedeck.app.feature
 
+import com.edgedeck.data.attachments.AttachmentStore
 import com.edgedeck.domain.AppSettings
+import com.edgedeck.domain.Attachment
+import com.edgedeck.domain.AttachmentKind
 import com.edgedeck.domain.BackendKind
 import com.edgedeck.domain.BackendStatus
 import com.edgedeck.domain.CompatibilityChecker
@@ -34,6 +37,7 @@ import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
+import java.io.File
 
 fun testEntry(id: String, name: String = "Model $id") = ModelEntry(
     id = id,
@@ -191,4 +195,37 @@ class TestProbe : DeviceProbe {
         thermalHeadroom = Metric.Unavailable("test"),
         batteryTempC = Metric.Unavailable("test"),
     )
+}
+
+/** In-memory [AttachmentStore]: records imports and deletions, writes no files. */
+class TestAttachmentStore : AttachmentStore {
+    private var n = 0
+    val deleted = mutableListOf<Attachment>()
+    var failImports = false
+
+    private fun image(source: String) = Attachment(
+        id = "img-${++n}", kind = AttachmentKind.IMAGE, filePath = "/files/attachments/img-$n.jpg",
+        mimeType = "image/jpeg", sizeBytes = 100, widthPx = 1536, heightPx = 1152, source = source,
+    )
+
+    override suspend fun importImage(uri: String, source: String): Attachment {
+        if (failImports) throw java.io.IOException("decode failed")
+        return image(source)
+    }
+
+    override suspend fun importCameraCapture(file: File, source: String): Attachment = image(source)
+
+    override suspend fun saveAudio(samples: ShortArray, durationMs: Long, source: String): Attachment = Attachment(
+        id = "aud-${++n}", kind = AttachmentKind.AUDIO, filePath = "/files/attachments/aud-$n.wav",
+        mimeType = "audio/wav", sizeBytes = 44L + samples.size * 2, durationMs = durationMs, source = source,
+    )
+
+    override suspend fun saveAudio(pcm16le: ByteArray, durationMs: Long, source: String): Attachment =
+        saveAudio(ShortArray(pcm16le.size / 2), durationMs, source)
+
+    override suspend fun delete(attachment: Attachment) {
+        deleted += attachment
+    }
+
+    override suspend fun cleanupUnreferenced(): Int = 0
 }

@@ -105,6 +105,13 @@ class ChatLogicTest {
         assertEquals(SendBlock.EmptyInput, sendBlock(conv("m"), ready("m"), false, "  "))
         assertNull(sendBlock(conv("m"), ready("m"), false, "hi"))
         assertNull(sendBlock(conv(null), ready("m"), false, "hi"))
+        // Attachments: empty text allowed, busy / unsupported block.
+        assertNull(sendBlock(conv("m"), ready("m"), false, "", hasAttachments = true))
+        assertEquals(SendBlock.AttachmentsBusy, sendBlock(conv("m"), ready("m"), false, "hi", attachmentsBusy = true))
+        assertEquals(
+            SendBlock.UnsupportedAttachment,
+            sendBlock(conv("m"), ready("m"), false, "hi", hasAttachments = true, unsupportedAttachments = true),
+        )
     }
 
     @Test fun `banner cases`() {

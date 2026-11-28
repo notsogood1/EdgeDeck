@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-Exact versions of EdgeDeck v0.3.1, its toolchain and its libraries. "Latest" claims were checked against Maven
+Exact versions of EdgeDeck v0.4.0, its toolchain and its libraries. "Latest" claims were checked against Maven
 metadata on 2026-11-27 (stable releases only). Library versions are pinned in `EdgeDeck/gradle/libs.versions.toml`.
 
 ---
@@ -11,7 +11,7 @@ metadata on 2026-11-27 (stable releases only). Library versions are pinned in `E
 
 | Property | Value |
 | :--- | :--- |
-| Version | **0.3.1** (versionCode 5) |
+| Version | **0.4.0** (versionCode 6) |
 | Package (release) | `com.edgedeck.app`, release-signed (APK Signature Scheme v2 + v3) |
 | Package (debug) | `com.edgedeck.app.debug`, debug-signed |
 | compileSdk / targetSdk / minSdk | 37.2 (`release(37){minorApiLevel=2}`) / 37 / 31 |
@@ -65,6 +65,7 @@ Compose 1.13 requires compileSdk ≥ 37.1; the LiteRT NPU path requires API 31+.
 | kotlinx-coroutines | 1.11.0 |
 | kotlinx-serialization-json | 1.13.0 |
 | Koin (android, androidx-compose) | 4.2.2 |
+| CameraX (core, camera2, lifecycle, view) | 1.7.0 (Live mode) |
 | JUnit | 4.13.2 |
 
 **Added in v0.2.0:** no new libraries — the Hugging Face browser and the update checker use the platform `HttpURLConnection`. Test-only: none (fixtures generated with `litert-lm-builder==0.20.0`, see `EdgeDeck/tools/make_stamp_fixture.py`).

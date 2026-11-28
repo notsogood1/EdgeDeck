@@ -31,7 +31,7 @@
 
 ### Latest release
 
-**Latest release: v0.3.1** — [release notes](docs/RELEASE_NOTES_v0.3.1.md) |
+**Latest release: v0.4.0** — [release notes](docs/RELEASE_NOTES_v0.4.0.md) |
 [download from GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases/latest) |
 [all releases](https://github.com/notsogood1/EdgeDeck/releases)
 
@@ -53,7 +53,18 @@ EdgeDeck reports what it can prove and nothing more. A backend is only shown as 
 runtime said so, a metric it cannot measure is shown as *Unavailable* (never 0), and a failed backend is
 never silently replaced by another one.
 
-### What's new in v0.3.1
+### What's new in v0.4.0
+
+* **Images and audio in Chat:** for models whose file declares a vision and/or audio encoder (LiteRT-LM `ModelInfo`,
+  else the bundle's `tf_lite_vision_encoder` / `tf_lite_audio_encoder*` sections), Chat offers a photo picker, the
+  camera and a mic button. Media go to the model as `Content.ImageFile` / `Content.AudioFile` after the text.
+* **Live mode:** camera + voice in, spoken replies out (Android's on-device TextToSpeech), with automatic turn
+  detection and barge-in — everything on the phone.
+* Vision/audio encoder backends and max images per turn in Settings.
+* **How-to guide:** a short intro on first launch (getting and loading a model, CPU/GPU/NPU, chat, images and
+  audio, Live mode); reopen it from Settings → About.
+
+### v0.3.1
 
 * **Runtime update:** LiteRT 2.4.1 with the Google Tensor and Qualcomm dispatch runtimes 2.4.1 (ABI-checked against
   LiteRT-LM 0.20.0); About screen lists all runtime versions.
@@ -82,7 +93,7 @@ never silently replaced by another one.
 * **Chat quick model switcher** with per-model backend, generation parameters and system prompt.
 * **Simpler backend ladder** and **target SoC from the bundle's LiteRT build stamp**.
 
-Full details: [Release notes v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
+Full details: [Release notes v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) · [v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
 
 ---
 
@@ -222,6 +233,7 @@ committed.
 | [Known limitations](docs/KNOWN_LIMITATIONS.md) | What is unverified, and what is by design |
 | [Test results](docs/TEST_RESULTS.md) | Build and unit test results |
 | [aapt2 on ARM64](docs/AAPT2_ARM64.md) | Building aapt2 natively for a linux-arm64 build host |
+| [Release notes v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) | What's new in v0.4.0 |
 | [Release notes v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) | What's new in v0.3.1 |
 | [Release notes v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) | What's new in v0.3.0 |
 | [Release notes v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) | What's new in v0.2.1 |

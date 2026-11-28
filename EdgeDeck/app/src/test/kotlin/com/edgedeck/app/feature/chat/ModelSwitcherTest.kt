@@ -1,5 +1,6 @@
 package com.edgedeck.app.feature.chat
 
+import com.edgedeck.app.feature.TestAttachmentStore
 import com.edgedeck.app.feature.TestChecker
 import com.edgedeck.app.feature.TestConversations
 import com.edgedeck.app.feature.TestEngine
@@ -149,7 +150,7 @@ class ChatModelSwitchTest {
             engine, library, settings, TestSessionState(), TestPerfLog(),
             scope = CoroutineScope(dispatcher), modelSettings = modelSettings,
         )
-        vm = ChatViewModel(conversations, library, settings, TestPerfLog(), engine, session, modelSettings, TestChecker(), TestProbe())
+        vm = ChatViewModel(conversations, library, settings, TestPerfLog(), engine, session, modelSettings, TestChecker(), TestProbe(), TestAttachmentStore())
     }
 
     @After fun tearDown() {

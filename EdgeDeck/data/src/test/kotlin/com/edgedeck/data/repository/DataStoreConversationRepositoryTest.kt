@@ -2,6 +2,8 @@ package com.edgedeck.data.repository
 
 import com.edgedeck.data.store.ConversationsState
 import com.edgedeck.data.testing.InMemoryDataStore
+import com.edgedeck.domain.Attachment
+import com.edgedeck.domain.AttachmentKind
 import com.edgedeck.domain.ChatMessage
 import com.edgedeck.domain.ChatRole
 import com.edgedeck.domain.GenerationParams
@@ -15,10 +17,16 @@ class DataStoreConversationRepositoryTest {
 
     private var now = 100L
     private var ids = 0
+    private val deletedFiles = mutableListOf<String>()
     private val repo = DataStoreConversationRepository(
         store = InMemoryDataStore(ConversationsState()),
         clock = { now },
         newId = { "c${++ids}" },
+        deleteFile = { deletedFiles += it },
+    )
+
+    private fun image(path: String) = Attachment(
+        id = path, kind = AttachmentKind.IMAGE, filePath = path, mimeType = "image/jpeg", sizeBytes = 1,
     )
 
     @Test
@@ -67,5 +75,28 @@ class DataStoreConversationRepositoryTest {
         repo.delete(created.id)
         assertNull(repo.observe(created.id).first())
         assertEquals(emptyList<Any>(), repo.conversations.first())
+    }
+
+    @Test
+    fun deleteRemovesItsAttachmentFilesButKeepsSharedOnes() = runTest {
+        val a = repo.create(null, GenerationParams(), "")
+        val b = repo.create(null, GenerationParams(), "")
+        repo.upsert(a.copy(messages = listOf(
+            ChatMessage("m1", ChatRole.USER, "", 1, attachments = listOf(image("/att/1.jpg"), image("/att/shared.jpg"))),
+        )))
+        repo.upsert(b.copy(messages = listOf(
+            ChatMessage("m2", ChatRole.USER, "x", 1, attachments = listOf(image("/att/shared.jpg"))),
+        )))
+
+        repo.delete(a.id)
+
+        assertEquals(listOf("/att/1.jpg"), deletedFiles)
+        assertNull(repo.observe(a.id).first())
+    }
+
+    @Test
+    fun deletingAnUnknownConversationDeletesNothing() = runTest {
+        repo.delete("missing")
+        assertEquals(emptyList<String>(), deletedFiles)
     }
 }

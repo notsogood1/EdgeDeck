@@ -1,11 +1,16 @@
 package com.edgedeck.inference
 
+import com.edgedeck.domain.AppSettings
+import com.edgedeck.domain.Attachment
+import com.edgedeck.domain.AttachmentKind
 import com.edgedeck.domain.BackendKind
 import com.edgedeck.domain.ChatMessage
 import com.edgedeck.domain.ChatRole
 import com.edgedeck.domain.Conversation
 import com.edgedeck.domain.GenerationParams
 import com.edgedeck.domain.GenerationStats
+import com.edgedeck.domain.ModelInspection
+import java.io.File
 
 /*
  * Pure (JVM-only, no LiteRT/Android) logic used by LiteRtInferenceEngine, kept here so it can be
@@ -15,38 +20,140 @@ import com.edgedeck.domain.GenerationStats
 /** Role of a history turn handed to LiteRT-LM as ConversationConfig.initialMessages. */
 enum class TurnRole { USER, MODEL }
 
-/** Intermediate form of one prior message; mapped to Message.user()/Message.model() by the engine. */
-data class HistoryTurn(val role: TurnRole, val text: String)
+/** One media file handed to LiteRT-LM with a user turn (Content.ImageFile / Content.AudioFile). */
+data class TurnMedia(val kind: AttachmentKind, val path: String, val attachmentId: String)
+
+/**
+ * Intermediate form of one message; mapped to Message.user()/Message.model() by the engine.
+ * [media] is part of the turn's identity (conversation reuse compares it).
+ */
+data class HistoryTurn(val role: TurnRole, val text: String, val media: List<TurnMedia> = emptyList())
+
+/** One element of a user turn's Contents, in the order handed to LiteRT-LM. */
+sealed interface UserPart {
+    data class Text(val text: String) : UserPart
+    data class Image(val path: String) : UserPart
+    data class Audio(val path: String) : UserPart
+}
+
+object UserContentPlan {
+    /**
+     * Content order for a user turn: the text first (LiteRT-LM requires Content.Text before any media),
+     * then each image, then each audio clip, each in attachment order.
+     */
+    fun parts(text: String, media: List<TurnMedia>): List<UserPart> = buildList {
+        add(UserPart.Text(text))
+        media.filter { it.kind == AttachmentKind.IMAGE }.forEach { add(UserPart.Image(it.path)) }
+        media.filter { it.kind == AttachmentKind.AUDIO }.forEach { add(UserPart.Audio(it.path)) }
+    }
+}
+
+/** Which encoders the loaded engine was initialized with. */
+data class EngineMediaSupport(val vision: Boolean, val audio: Boolean, val maxNumImages: Int?) {
+    companion object {
+        val TEXT_ONLY = EngineMediaSupport(vision = false, audio = false, maxNumImages = null)
+    }
+}
 
 /** Result of splitting a domain [Conversation] into native history plus the new user prompt. */
 sealed interface GenerationRequest {
-    data class Valid(val priorTurns: List<HistoryTurn>, val userText: String) : GenerationRequest
+    data class Valid(
+        val priorTurns: List<HistoryTurn>,
+        val userText: String,
+        val userMedia: List<TurnMedia> = emptyList(),
+    ) : GenerationRequest {
+        val userTurn: HistoryTurn get() = HistoryTurn(TurnRole.USER, userText, userMedia)
+    }
     data class Invalid(val reason: String) : GenerationRequest
 }
 
 object ChatHistoryMapper {
+    const val IMAGE_MISSING = "[image no longer available]"
+    const val AUDIO_MISSING = "[audio no longer available]"
+    const val IMAGE_NOT_SUPPORTED = "[image omitted: the loaded model has no vision input enabled]"
+    const val AUDIO_NOT_SUPPORTED = "[audio omitted: the loaded model has no audio input enabled]"
+
     /**
-     * The last message must be a non-blank USER message (the new prompt). Prior messages become
-     * history, excluding SYSTEM messages (the system prompt travels as systemInstruction), messages
-     * with an error, and blank messages. Stopped (partial) model replies are kept: they are real output.
+     * The last message must be a USER message (the new prompt) with text or attachments. Its
+     * attachments must all exist and match an encoder the engine was initialized with ([support]),
+     * and images must not exceed [EngineMediaSupport.maxNumImages]; otherwise the request is
+     * Invalid (media is never dropped silently).
+     *
+     * Prior messages become history, excluding SYSTEM messages (the system prompt travels as
+     * systemInstruction), messages with an error, and blank messages. Stopped (partial) model replies
+     * are kept: they are real output. Prior attachments whose file is gone, or whose modality the
+     * engine lacks, are replaced by a text marker in that turn.
      */
-    fun map(conversation: Conversation): GenerationRequest {
+    fun map(
+        conversation: Conversation,
+        support: EngineMediaSupport = EngineMediaSupport.TEXT_ONLY,
+        fileExists: (String) -> Boolean = { File(it).isFile },
+    ): GenerationRequest {
         val last = conversation.messages.lastOrNull()
             ?: return GenerationRequest.Invalid("Conversation has no messages.")
         if (last.role != ChatRole.USER) return GenerationRequest.Invalid("Last message is ${last.role}, expected USER.")
-        if (last.text.isBlank()) return GenerationRequest.Invalid("The new user message is empty.")
-        val prior = conversation.messages.dropLast(1).mapNotNull(::toTurn)
-        return GenerationRequest.Valid(prior, last.text)
+        if (last.text.isBlank() && last.attachments.isEmpty()) {
+            return GenerationRequest.Invalid("The new user message is empty.")
+        }
+        newTurnProblem(last.attachments, support, fileExists)?.let { return GenerationRequest.Invalid(it) }
+        val prior = conversation.messages.dropLast(1).mapNotNull { toTurn(it, support, fileExists) }
+        return GenerationRequest.Valid(prior, last.text, last.attachments.map(::toMedia))
     }
 
-    fun toTurn(message: ChatMessage): HistoryTurn? {
-        if (message.error != null || message.text.isBlank()) return null
+    private fun newTurnProblem(
+        attachments: List<Attachment>,
+        support: EngineMediaSupport,
+        fileExists: (String) -> Boolean,
+    ): String? {
+        val images = attachments.count { it.kind == AttachmentKind.IMAGE }
+        val audio = attachments.count { it.kind == AttachmentKind.AUDIO }
+        if (images > 0 && !support.vision) {
+            return "This message has $images image(s), but the loaded model was not initialized with a vision " +
+                "encoder (the model does not report vision input). Remove the image(s) or load a model with vision support."
+        }
+        if (audio > 0 && !support.audio) {
+            return "This message has $audio audio clip(s), but the loaded model was not initialized with an audio " +
+                "encoder (the model does not report audio input). Remove the audio or load a model with audio support."
+        }
+        val max = support.maxNumImages
+        if (max != null && images > max) {
+            return "This message has $images images; the engine was configured for at most $max (Settings: max images)."
+        }
+        attachments.firstOrNull { !fileExists(it.filePath) }?.let {
+            return "Attached ${it.kind.name.lowercase()} file is missing: ${it.filePath}"
+        }
+        return null
+    }
+
+    fun toTurn(
+        message: ChatMessage,
+        support: EngineMediaSupport = EngineMediaSupport.TEXT_ONLY,
+        fileExists: (String) -> Boolean = { File(it).isFile },
+    ): HistoryTurn? {
+        if (message.error != null) return null
         return when (message.role) {
-            ChatRole.USER -> HistoryTurn(TurnRole.USER, message.text)
-            ChatRole.MODEL -> HistoryTurn(TurnRole.MODEL, message.text)
+            ChatRole.MODEL -> if (message.text.isBlank()) null else HistoryTurn(TurnRole.MODEL, message.text)
             ChatRole.SYSTEM -> null
+            ChatRole.USER -> {
+                if (message.text.isBlank() && message.attachments.isEmpty()) return null
+                val markers = mutableListOf<String>()
+                val media = mutableListOf<TurnMedia>()
+                for (a in message.attachments) {
+                    val image = a.kind == AttachmentKind.IMAGE
+                    val supported = if (image) support.vision else support.audio
+                    when {
+                        !fileExists(a.filePath) -> markers += if (image) IMAGE_MISSING else AUDIO_MISSING
+                        !supported -> markers += if (image) IMAGE_NOT_SUPPORTED else AUDIO_NOT_SUPPORTED
+                        else -> media += toMedia(a)
+                    }
+                }
+                val text = (listOfNotNull(message.text.takeIf { it.isNotBlank() }) + markers).joinToString("\n")
+                HistoryTurn(TurnRole.USER, text, media)
+            }
         }
     }
+
+    private fun toMedia(a: Attachment) = TurnMedia(a.kind, a.filePath, a.id)
 }
 
 /** Everything that, if changed, requires a new native Conversation. */
@@ -61,8 +168,9 @@ data class ConversationKey(
 object ConversationPlanner {
     /**
      * Reuse the existing native conversation only if the key is identical and the history it is
-     * known to contain equals the history the app now wants (text compared trimmed). [nativeHistory]
-     * is null when the native state is unknown (after a stop or an error).
+     * known to contain equals the history the app now wants (text compared trimmed, attachments
+     * compared exactly). [nativeHistory] is null when the native state is unknown (after a stop or
+     * an error).
      */
     fun canReuse(
         existingKey: ConversationKey?,
@@ -73,7 +181,68 @@ object ConversationPlanner {
         if (existingKey == null || nativeHistory == null) return false
         if (existingKey != newKey) return false
         if (nativeHistory.size != desiredPrior.size) return false
-        return nativeHistory.zip(desiredPrior).all { (a, b) -> a.role == b.role && a.text.trim() == b.text.trim() }
+        return nativeHistory.zip(desiredPrior).all { (a, b) ->
+            a.role == b.role && a.text.trim() == b.text.trim() && a.media == b.media
+        }
+    }
+}
+
+/** Vision/audio encoder settings for one EngineConfig. Null backend = that encoder is not enabled. */
+data class EncoderPlan(
+    val visionBackend: BackendKind?,
+    val audioBackend: BackendKind?,
+    /** EngineConfig.maxNumImages; set only together with [visionBackend]. */
+    val maxNumImages: Int?,
+) {
+    val support: EngineMediaSupport
+        get() = EngineMediaSupport(vision = visionBackend != null, audio = audioBackend != null, maxNumImages = maxNumImages)
+
+    val hasEncoders: Boolean get() = visionBackend != null || audioBackend != null
+
+    companion object {
+        val NONE = EncoderPlan(null, null, null)
+    }
+}
+
+object EncoderPlanner {
+    /**
+     * Enables the vision encoder (AppSettings.visionBackend, maxNumImages) only when the model's
+     * inspection reports vision input, and the audio encoder (AppSettings.audioBackend) only when it
+     * reports audio input. No inspection = text only.
+     */
+    fun plan(inspection: ModelInspection?, settings: AppSettings): EncoderPlan {
+        val vision = inspection?.modalities?.vision ?: inspection?.visionInput ?: false
+        val audio = inspection?.modalities?.audio ?: inspection?.audioInput ?: false
+        return EncoderPlan(
+            visionBackend = settings.visionBackend.takeIf { vision },
+            audioBackend = settings.audioBackend.takeIf { audio },
+            maxNumImages = settings.maxNumImages.coerceAtLeast(1).takeIf { vision },
+        )
+    }
+
+    /**
+     * Engine init failure text. With encoders configured it always lists the requested encoder
+     * backends; when the runtime's message points at the vision or audio side, that encoder backend
+     * is named first. Nothing is retried.
+     */
+    fun failureMessage(main: BackendKind, plan: EncoderPlan, runtimeMessage: String): String {
+        if (!plan.hasEncoders) return runtimeMessage
+        val lower = runtimeMessage.lowercase()
+        val suspects = buildList {
+            plan.visionBackend?.let { if ("vision" in lower || "image" in lower) add("vision encoder backend $it") }
+            plan.audioBackend?.let { if ("audio" in lower) add("audio encoder backend $it") }
+        }
+        val config = buildString {
+            append("requested: main backend ").append(main)
+            plan.visionBackend?.let { append(", vision encoder backend ").append(it) }
+            plan.audioBackend?.let { append(", audio encoder backend ").append(it) }
+        }
+        return if (suspects.isNotEmpty()) {
+            "Initialization failed with the ${suspects.joinToString(" / ")}: $runtimeMessage ($config). " +
+                "Choose another encoder backend in Settings."
+        } else {
+            "$runtimeMessage ($config)"
+        }
     }
 }
 

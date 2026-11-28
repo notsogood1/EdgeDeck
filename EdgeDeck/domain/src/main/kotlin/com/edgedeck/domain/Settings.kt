@@ -22,6 +22,12 @@ data class AppSettings(
      * Documented by Google for CLI runs; in-app behaviour is unverified until tested on a Pixel 10.
      */
     val tensorTelemetryHooks: Boolean = true,
+    /** EngineConfig.visionBackend for models with a vision encoder (LiteRT-LM docs default: GPU). */
+    val visionBackend: BackendKind = BackendKind.GPU,
+    /** EngineConfig.audioBackend for models with an audio encoder (LiteRT-LM docs default: CPU). */
+    val audioBackend: BackendKind = BackendKind.CPU,
+    /** EngineConfig.maxNumImages for vision models. */
+    val maxNumImages: Int = 4,
     val defaultParams: GenerationParams = GenerationParams(),
     val defaultSystemPrompt: String = "",
 )

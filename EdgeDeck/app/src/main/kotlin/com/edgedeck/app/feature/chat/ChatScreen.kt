@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
@@ -81,6 +82,9 @@ import com.edgedeck.app.ui.components.EdgeDeckTopBar
 import com.edgedeck.app.ui.components.backendDisplayName
 import com.edgedeck.app.ui.components.EmptyState
 import com.edgedeck.app.ui.theme.Carbon
+import com.edgedeck.domain.AppSettings
+import com.edgedeck.domain.Attachment
+import com.edgedeck.domain.AttachmentKind
 import com.edgedeck.domain.BackendKind
 import com.edgedeck.domain.BackendStatus
 import com.edgedeck.domain.ChatMessage
@@ -95,7 +99,11 @@ import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
-fun ChatScreen(conversationId: String?, onConversationChange: (String) -> Unit) {
+fun ChatScreen(
+    conversationId: String?,
+    onConversationChange: (String) -> Unit,
+    onOpenLive: (conversationId: String?) -> Unit = {},
+) {
     val vm: ChatViewModel = koinViewModel()
     LaunchedEffect(conversationId) { vm.bind(conversationId) }
 
@@ -113,6 +121,13 @@ fun ChatScreen(conversationId: String?, onConversationChange: (String) -> Unit) 
     val switcherRows by vm.switcherRows.collectAsStateWithLifecycle()
     val switchUi by vm.switchUi.collectAsStateWithLifecycle()
     val modelSettings by vm.modelSettings.collectAsStateWithLifecycle()
+    val attachmentSupport by vm.attachmentSupport.collectAsStateWithLifecycle()
+    val pendingAttachments by vm.pendingAttachments.collectAsStateWithLifecycle()
+    val importing by vm.importing.collectAsStateWithLifecycle()
+    val recording by vm.recording.collectAsStateWithLifecycle()
+    val playback = rememberAudioPlayback()
+    var viewerPath by rememberSaveable { mutableStateOf<String?>(null) }
+    val hasCamera = rememberHasCamera()
 
     val snackbar = remember { SnackbarHostState() }
     val onChange by rememberUpdatedState(onConversationChange)
@@ -170,6 +185,13 @@ fun ChatScreen(conversationId: String?, onConversationChange: (String) -> Unit) 
                                 showSwitcher = true
                             },
                         )
+                        val liveCapable = attachmentSupport?.let { it.vision.supported || it.audio.supported } == true
+                        IconButton(
+                            onClick = { onOpenLive(current?.id) },
+                            enabled = engineState is EngineState.Ready && !generating && liveCapable,
+                        ) {
+                            Icon(Icons.Filled.GraphicEq, contentDescription = "Live mode (camera and voice)")
+                        }
                         IconButton(onClick = { showParams = true }, enabled = current != null && !generating) {
                             Icon(Icons.Filled.Tune, contentDescription = "Generation parameters")
                         }
@@ -218,19 +240,40 @@ fun ChatScreen(conversationId: String?, onConversationChange: (String) -> Unit) 
                     MessageList(
                         conversation = conversation,
                         streaming = streaming?.takeIf { it.conversationId == conversation.id },
+                        playback = playback,
+                        onOpenImage = { viewerPath = it },
                         modifier = Modifier.weight(1f),
                     )
                 }
+                val maxImages = (settings?.maxNumImages ?: AppSettings().maxNumImages).coerceIn(MaxImagesRange)
                 InputBar(
                     conversation = conversation,
                     engineState = engineState,
                     generating = generating,
+                    pending = pendingAttachments,
+                    importing = importing,
+                    recording = recording,
+                    buttons = attachmentButtons(attachmentSupport, hasCamera),
+                    unsupportedPending = unsupportedKinds(pendingAttachments, attachmentSupport),
+                    maxImages = maxImages,
+                    playback = playback,
+                    onOpenImage = { viewerPath = it },
+                    onRemovePending = vm::removePending,
+                    onImagesPicked = vm::addImages,
+                    onCameraCaptured = vm::addCameraCapture,
+                    onStartRecording = vm::startRecording,
+                    onStopRecording = vm::stopRecording,
+                    onCancelRecording = vm::cancelRecording,
+                    onMessage = vm::notify,
                     onSend = vm::send,
                     onStop = vm::stop,
                 )
             }
         }
     }
+
+    viewerPath?.let { path -> ImageViewerDialog(path, onDismiss = { viewerPath = null }) }
+    LaunchedEffect(playback.error) { playback.error?.let { snackbar.showSnackbar(it) } }
 
     val renameTarget = renameId?.let { id -> conversationList.firstOrNull { it.id == id } }
     if (renameTarget != null) {
@@ -501,7 +544,13 @@ private fun bannerText(banner: ChatBanner, state: EngineState, modelName: (Strin
 // ---- Messages -------------------------------------------------------------------------------
 
 @Composable
-private fun MessageList(conversation: Conversation, streaming: StreamingMessage?, modifier: Modifier = Modifier) {
+private fun MessageList(
+    conversation: Conversation,
+    streaming: StreamingMessage?,
+    playback: AudioPlayback,
+    onOpenImage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val listState = rememberLazyListState()
     val messages = conversation.messages
     val total = messages.size + if (streaming != null) 1 else 0
@@ -524,7 +573,7 @@ private fun MessageList(conversation: Conversation, streaming: StreamingMessage?
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(messages, key = { it.id }) { message -> MessageItem(message) }
+        items(messages, key = { it.id }) { message -> MessageItem(message, playback, onOpenImage) }
         if (streaming != null) {
             item(key = streaming.messageId) { StreamingItem(streaming) }
         }
@@ -532,9 +581,9 @@ private fun MessageList(conversation: Conversation, streaming: StreamingMessage?
 }
 
 @Composable
-private fun MessageItem(message: ChatMessage) {
+private fun MessageItem(message: ChatMessage, playback: AudioPlayback, onOpenImage: (String) -> Unit) {
     when (message.role) {
-        ChatRole.USER -> UserBubble(message.text)
+        ChatRole.USER -> UserBubble(message, playback, onOpenImage)
         ChatRole.MODEL -> ModelBubble(message)
         ChatRole.SYSTEM -> Text(
             "System: ${message.text}",
@@ -546,7 +595,7 @@ private fun MessageItem(message: ChatMessage) {
 }
 
 @Composable
-private fun UserBubble(text: String) {
+private fun UserBubble(message: ChatMessage, playback: AudioPlayback, onOpenImage: (String) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Surface(
             color = Carbon.Graphite,
@@ -554,7 +603,12 @@ private fun UserBubble(text: String) {
             shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp),
             modifier = Modifier.widthIn(max = 320.dp),
         ) {
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = Carbon.White, modifier = Modifier.padding(12.dp))
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MessageAttachments(message.attachments, playback, onOpenImage)
+                if (message.text.isNotEmpty()) {
+                    Text(message.text, style = MaterialTheme.typography.bodyMedium, color = Carbon.White)
+                }
+            }
         }
     }
 }
@@ -632,11 +686,55 @@ private fun InputBar(
     conversation: Conversation?,
     engineState: EngineState,
     generating: Boolean,
+    pending: List<Attachment>,
+    importing: Boolean,
+    recording: RecordingUi,
+    buttons: AttachmentButtons,
+    unsupportedPending: Set<AttachmentKind>,
+    maxImages: Int,
+    playback: AudioPlayback,
+    onOpenImage: (String) -> Unit,
+    onRemovePending: (Attachment) -> Unit,
+    onImagesPicked: (List<String>) -> Unit,
+    onCameraCaptured: (java.io.File) -> Unit,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit,
+    onCancelRecording: () -> Unit,
+    onMessage: (String) -> Unit,
     onSend: (String) -> Boolean,
     onStop: () -> Unit,
 ) {
     var input by rememberSaveable(conversation?.id) { mutableStateOf("") }
-    val block = sendBlock(conversation, engineState, generating, input)
+    val block = sendBlock(
+        conversation, engineState, generating, input,
+        hasAttachments = pending.isNotEmpty(),
+        attachmentsBusy = importing || recording != RecordingUi.Idle,
+        unsupportedAttachments = unsupportedPending.isNotEmpty(),
+    )
+    ModalityNotes(buttons.notes)
+    if (unsupportedPending.isNotEmpty()) {
+        val what = unsupportedPending.joinToString(" and ") { if (it == AttachmentKind.IMAGE) "images" else "audio" }
+        ModalityNotes(listOf("The loaded model cannot take $what. Remove them to send."))
+    }
+    PendingAttachmentsRow(pending, importing, playback, onRemovePending, onOpenImage)
+    if (recording != RecordingUi.Idle) {
+        RecordingPanel(recording, onStop = onStopRecording, onCancel = onCancelRecording)
+        return
+    }
+    if (buttons.any && conversation != null) {
+        Box(Modifier.padding(horizontal = 4.dp)) {
+            AttachmentButtonsRow(
+                buttons = buttons,
+                enabled = !generating,
+                remainingImageSlots = remainingImageSlots(pending, maxImages),
+                maxImages = maxImages,
+                onImagesPicked = onImagesPicked,
+                onCameraCaptured = onCameraCaptured,
+                onStartRecording = onStartRecording,
+                onMessage = onMessage,
+            )
+        }
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Bottom,
@@ -651,7 +749,7 @@ private fun InputBar(
                         SendBlock.NoConversation -> "Start a new chat first"
                         SendBlock.EngineNotReady -> "Load the chat's model to send"
                         SendBlock.ModelMismatch -> "Another model is loaded"
-                        else -> "Message"
+                        else -> if (pending.isNotEmpty()) "Message (optional)" else "Message"
                     },
                 )
             },

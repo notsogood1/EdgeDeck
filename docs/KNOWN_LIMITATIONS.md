@@ -20,6 +20,8 @@ What is unverified in EdgeDeck v0.2.0, what is limited by design, and what to ex
 | **CPU/GPU on the Tensor_G5 bundle** | Whatever `ModelInfo.supportedBackends` reports after import; not tested |
 | **Hugging Face and update flows** | Not exercised end to end on a phone |
 | **Snapdragon / Galaxy S26 (v0.3.0)** | Not tested on an S26. Unverified: the exact `Build.SOC_MANUFACTURER`/`SOC_MODEL` strings (EdgeDeck accepts "QTI"/"Qualcomm" and `SM8850` incl. "-Ax" variant suffixes), that the app can open `/vendor/lib64/libcdsprpc.so`, that the bundled QNN runtime loads from the app with `ADSP_LIBRARY_PATH` set to the app's native library dir, and NPU execution of the published `Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm`. Adreno GPU/CPU use the same paths as on the Pixel |
+| **Images / audio (v0.4.0)** | Not tested on a phone. Whether a given bundle's vision/audio encoders initialize on the chosen encoder backend (default vision GPU, audio CPU), and whether the runtime accepts an empty text part before media (sent when the user types nothing), is unverified |
+| **Live mode (v0.4.0)** | Not tested on a phone. Turn detection is a simple energy-based voice detector; replies are spoken by the phone's TextToSpeech engine (EdgeDeck prefers an offline voice and shows which is used; the engine itself decides whether a non-offline voice uses the network). Barge-in can be triggered by speaker echo on devices without echo cancellation |
 | **Qualcomm NPU models** | Only bundles AOT-compiled for the device's exact SoC run on its NPU (SM8850 for the US S26); SM8750/SM8650/SM8550 bundles are for other Hexagon generations |
 
 ---
