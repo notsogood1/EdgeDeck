@@ -16,6 +16,7 @@ dependencies {
     implementation(libs.litert)
     implementation(libs.litert.gpu)
     implementation(libs.litert.npu.google.tensor)
+    implementation(libs.litert.npu.qualcomm)
     implementation(libs.koin.android)
     implementation(libs.core.ktx)
     testImplementation(libs.junit)

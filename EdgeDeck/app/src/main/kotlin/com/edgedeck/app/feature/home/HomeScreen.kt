@@ -294,6 +294,7 @@ private fun DeviceCard(device: DeviceInfo) {
                 val p = device.profile
                 InfoRow("Model", "${p.manufacturer} ${p.model}")
                 InfoRow("SoC", "${p.socManufacturer} ${p.socModel}")
+                deviceSocRows(p).forEach { (label, value) -> InfoRow(label, value) }
                 InfoRow("RAM", formatBytes(p.totalRamBytes))
                 InfoRow("Android API level", p.sdkInt.toString())
                 InfoRow("LiteRT-LM", p.runtimeVersion)

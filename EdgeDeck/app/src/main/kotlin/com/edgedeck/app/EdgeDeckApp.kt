@@ -1,6 +1,7 @@
 package com.edgedeck.app
 
 import android.app.Application
+import android.os.Build
 import android.util.Log
 import com.edgedeck.app.di.appModule
 import com.edgedeck.app.feature.libraryChatModule
@@ -12,7 +13,9 @@ import com.edgedeck.data.update.updateModule
 import com.edgedeck.data.hf.huggingFaceModule
 import com.edgedeck.app.feature.library.hf.huggingFaceUiModule
 import com.edgedeck.app.feature.update.updateUiModule
+import com.edgedeck.app.ui.components.DeviceSocHolder
 import com.edgedeck.domain.ModelLibraryRepository
+import com.edgedeck.domain.SocCatalog
 import com.edgedeck.inference.di.inferenceModule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +30,8 @@ class EdgeDeckApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Backend labels depend on the SoC vendor (Tensor / Snapdragon); Build.SOC_* are constants.
+        DeviceSocHolder.soc = SocCatalog.identify(Build.SOC_MANUFACTURER.orEmpty(), Build.SOC_MODEL.orEmpty())
         startKoin {
             androidContext(this@EdgeDeckApp)
             modules(dataModule, modelSettingsModule, inferenceModule, appModule, libraryChatModule, updateModule, updateUiModule, huggingFaceModule, huggingFaceUiModule)

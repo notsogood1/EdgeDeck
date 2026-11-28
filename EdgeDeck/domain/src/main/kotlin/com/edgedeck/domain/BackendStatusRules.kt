@@ -17,11 +17,15 @@ data class InferenceActivity(val modelId: String, val backend: BackendKind)
 /**
  * Pure computation of the [BackendStatus] ladder from facts only.
  *
- *  - available: CPU = arm64 device; GPU = libOpenCL.so found by the device probe;
- *    NPU = Build.SOC_* indicates Google Tensor AND libLiteRtDispatch_GoogleTensor.so is in the APK's
- *    native library dir AND vendor libedgetpu_litert.so was found (Unknown if that file could not be checked).
- *  - supported: ModelInfo.supportedBackends(TEXT) lists the backend; for NPU the model's SoC name must
- *    also match Build.SOC_MODEL (normalized).
+ *  - available: CPU = arm64 device; GPU = libOpenCL.so found by the device probe (Adreno on Qualcomm);
+ *    NPU on Google Tensor = Build.SOC_* indicates Google Tensor AND libLiteRtDispatch_GoogleTensor.so is in
+ *    the APK's native library dir AND vendor libedgetpu_litert.so was found (Unknown if it could not be checked).
+ *    NPU on Qualcomm = Build.SOC_* indicates Qualcomm AND libLiteRtDispatch_Qualcomm.so, libQnnHtp.so,
+ *    libQnnSystem.so and the Hexagon Stub/Skel for this SoC are in the native library dir AND
+ *    /vendor/lib64/libcdsprpc.so was found (Unknown if it could not be checked). Each missing piece is named.
+ *    Other vendors: No (EdgeDeck bundles NPU dispatch only for Google Tensor and Qualcomm).
+ *  - supported: ModelInfo.supportedBackends(TEXT) lists the backend; for NPU the model's target vendor must
+ *    be the device's and its SoC name must match Build.SOC_MODEL ([SocCatalog.matches]).
  *  - initialized: EngineState.Ready with exactly this backend (Engine.initialize() returned) or
  *    No with the failure message.
  *  - telemetryConfirmed: Yes only after a completed generation on an engine initialized with this
@@ -83,7 +87,13 @@ object BackendStatusRules {
                 if (arm64) Evidence.Yes("CPU backend runs on any arm64-v8a device (ABIs: ${device.supportedAbis.joinToString()}).")
                 else Evidence.No("Device ABIs ${device.supportedAbis} lack arm64-v8a, the only ABI EdgeDeck ships.")
             BackendKind.GPU -> when (device.openClLibraryPresent) {
-                true -> Evidence.Yes("libOpenCL.so found on the vendor partition (LiteRT-LM's GPU backend uses OpenCL).")
+                true -> Evidence.Yes(
+                    if (SocNames.isQualcomm(device.socManufacturer, device.socModel)) {
+                        "libOpenCL.so found on the vendor partition (Qualcomm Adreno GPU; LiteRT-LM's GPU backend uses OpenCL)."
+                    } else {
+                        "libOpenCL.so found on the vendor partition (LiteRT-LM's GPU backend uses OpenCL)."
+                    },
+                )
                 false -> Evidence.No("libOpenCL.so not found at the probed vendor paths.")
                 null -> Evidence.Unknown("Could not determine whether libOpenCL.so is present.")
             }
@@ -91,7 +101,41 @@ object BackendStatusRules {
         }
     }
 
-    private fun npuAvailable(device: DeviceProfile): Evidence {
+    private fun npuAvailable(device: DeviceProfile): Evidence =
+        when (SocCatalog.vendorOf(device.socManufacturer, device.socModel)) {
+            SocVendor.GOOGLE_TENSOR -> tensorNpuAvailable(device)
+            SocVendor.QUALCOMM -> qualcommNpuAvailable(device)
+            else -> Evidence.No(
+                "SoC is not reported as Google Tensor or Qualcomm (SOC_MANUFACTURER=\"${device.socManufacturer}\", " +
+                    "SOC_MODEL=\"${device.socModel}\"); EdgeDeck bundles LiteRT NPU dispatch only for Google Tensor and Qualcomm.",
+            )
+        }
+
+    private fun qualcommNpuAvailable(device: DeviceProfile): Evidence {
+        val soc = device.soc
+        val socText = "SOC_MANUFACTURER=\"${device.socManufacturer}\", SOC_MODEL=\"${device.socModel}\"" +
+            (soc.marketingName?.let { ", $it" } ?: "") + ", Hexagon ${soc.hexagon?.let { "V${it.number}" } ?: "generation unknown"}"
+        val facts = device.npuRuntime?.takeIf { it.vendor == SocVendor.QUALCOMM }
+            ?: return Evidence.Unknown("Qualcomm SoC ($socText); the Qualcomm NPU runtime libraries have not been checked.")
+        val missing = buildList {
+            if (!facts.dispatchLibraryPresent) add(QualcommNpu.describeMissing(facts.dispatchLibrary))
+            facts.missingRuntimeLibraries.forEach { add(QualcommNpu.describeMissing(it)) }
+            if (soc.hexagon == null) {
+                add("SOC_MODEL \"${device.socModel}\" is not in EdgeDeck's SoC catalog, so its Hexagon generation (and QNN HTP skel library) is unknown")
+            }
+            if (facts.vendorDriverPresent == false) add("vendor ${facts.vendorDriverLibrary ?: QualcommNpu.VENDOR_FASTRPC_PATH} (FastRPC to the Hexagon DSP) not found")
+        }
+        val bundled = (listOf(facts.dispatchLibrary) + facts.requiredRuntimeLibraries).joinToString()
+        return when {
+            missing.isNotEmpty() -> Evidence.No("Qualcomm SoC ($socText): " + missing.joinToString("; ") + ".")
+            facts.vendorDriverPresent == null -> Evidence.Unknown(
+                "Qualcomm SoC ($socText); $bundled in APK; vendor ${facts.vendorDriverLibrary ?: QualcommNpu.VENDOR_FASTRPC_PATH} could not be checked.",
+            )
+            else -> Evidence.Yes("Qualcomm SoC ($socText); $bundled in APK; vendor ${facts.vendorDriverLibrary ?: QualcommNpu.VENDOR_FASTRPC_PATH} present.")
+        }
+    }
+
+    private fun tensorNpuAvailable(device: DeviceProfile): Evidence {
         val socText = "SOC_MANUFACTURER=\"${device.socManufacturer}\", SOC_MODEL=\"${device.socModel}\""
         val tensor = SocNames.isGoogleTensor(device.socManufacturer, device.socModel)
         val missing = buildList {
@@ -117,15 +161,59 @@ object BackendStatusRules {
         if (kind != BackendKind.NPU) return Evidence.Yes("ModelInfo.supportedBackends(TEXT) lists $kind.")
         val soc = inspection.npuSocName
         val from = inspection.npuSocSource?.let { " (target SoC from ${it.label})" } ?: ""
+        val otherVendor = device?.let { vendorMismatch(inspection, it) }
         return when {
             soc.isNullOrBlank() -> Evidence.Unknown(
                 "Model lists NPU but no target SoC was found (not in ModelInfo, no LiteRtStamp build stamp, no SoC in the file name).",
             )
             device == null -> Evidence.Unknown("Model compiled for \"$soc\"$from; device SoC not read yet.")
+            otherVendor != null -> {
+                Evidence.No(
+                    "Model NPU target is ${otherVendor.label} \"$soc\"$from but this device is " +
+                        "${deviceVendorText(device)}; an NPU model only runs on the vendor and SoC it was compiled for.",
+                )
+            }
             SocNames.matches(soc, device.socModel) ->
                 Evidence.Yes("Model lists NPU, compiled for \"$soc\"$from; device SOC_MODEL is \"${device.socModel}\".")
-            else -> Evidence.No("Model compiled for \"$soc\"$from but device SOC_MODEL is \"${device.socModel}\".")
+            else -> Evidence.No(
+                "Model compiled for \"$soc\"$from but device SOC_MODEL is \"${device.socModel}\"." + qualcommMismatchNote(soc, device),
+            )
         }
+    }
+
+    /** Model target vendor when it is known and differs from the device's vendor, else null. */
+    internal fun vendorMismatch(inspection: ModelInspection, device: DeviceProfile): SocVendor? {
+        val deviceVendor = SocCatalog.vendorOf(device.socManufacturer, device.socModel)
+        val modelVendor = SocCatalog.vendorOfSocName(inspection.npuSocName) ?: SocCatalog.vendorOfBrand(inspection.npuBrand)
+            ?: return null
+        return modelVendor.takeIf { it != deviceVendor }
+    }
+
+    internal fun deviceVendorText(device: DeviceProfile): String {
+        val soc = device.soc
+        return "${soc.vendor.label} (SOC_MANUFACTURER \"${device.socManufacturer}\", SOC_MODEL \"${device.socModel}\"" +
+            (soc.marketingName?.let { ", $it" } ?: "") + ")"
+    }
+
+    /**
+     * On a Qualcomm device: why a bundle for another SoC cannot run (AOT per SoC, Hexagon generations of
+     * both SoCs when known) and which SoC a usable bundle must target. Empty for other devices.
+     */
+    internal fun qualcommMismatchNote(modelSoc: String, device: DeviceProfile): String {
+        if (SocCatalog.vendorOf(device.socManufacturer, device.socModel) != SocVendor.QUALCOMM) return ""
+        val deviceHex = SocCatalog.hexagonOf(device.socModel)
+        val modelHex = SocCatalog.hexagonOf(modelSoc)
+        return " LiteRT-LM NPU bundles are compiled ahead of time for one SoC" +
+            (if (modelHex != null && deviceHex != null) " (model: ${modelHex.label}, device: ${deviceHex.label})" else "") +
+            "; a bundle for another SoC cannot run on this NPU." + requiredSocNote(device)
+    }
+
+    /** On a Qualcomm device: "An NPU model AOT-compiled for SM8850 is required ..."; empty otherwise. */
+    fun requiredSocNote(device: DeviceProfile): String {
+        if (SocCatalog.vendorOf(device.socManufacturer, device.socModel) != SocVendor.QUALCOMM) return ""
+        val id = SocCatalog.normalizedId(device.socModel) ?: device.socModel
+        return " An NPU model AOT-compiled for $id is required; " +
+            "LiteRT's on-device compilation does not apply to LiteRT-LM LLM bundles."
     }
 
     fun initialized(kind: BackendKind, model: ModelEntry?, state: EngineState): Evidence = when (state) {

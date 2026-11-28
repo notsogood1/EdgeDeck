@@ -1,9 +1,10 @@
-# Pixel 10 install
+# Pixel 10 and Galaxy S26 install
 
 [← Back to README](../README.md)
 
-Step-by-step ADB install of the EdgeDeck v0.2.1 release APK on a Pixel 10, plus how to check whether the
-Tensor G5 TPU/NPU actually runs and what to send back.
+Step-by-step ADB install of the EdgeDeck v0.3.0 release APK on a Pixel 10, plus how to check whether the
+Tensor G5 TPU/NPU actually runs and what to send back. The same APK runs on the US Galaxy S26
+(Snapdragon 8 Elite Gen 5, SM8850): see [Galaxy S26 (Snapdragon)](#10-galaxy-s26-snapdragon) at the end.
 
 > [!IMPORTANT]
 > Nothing here has been run on a physical Pixel 10 yet. The commands are what to run; record the output.
@@ -42,8 +43,8 @@ Set `APK` to the release asset you downloaded, and check its SHA-256 against the
 
 
 ```bash
-APK=~/Downloads/EdgeDeck-v0.2.1.apk              # the release asset's file name
-sha256sum "$APK"                                 # must match RELEASE_NOTES_v0.2.1.md
+APK=~/Downloads/EdgeDeck-v0.3.0.apk              # the release asset's file name
+sha256sum "$APK"                                 # must match RELEASE_NOTES_v0.3.0.md
 adb install -r "$APK"
 adb shell am start -n com.edgedeck.app/.MainActivity
 adb shell pm dump com.edgedeck.app | grep -i nativeLibraryDir
@@ -142,7 +143,7 @@ Run the same prompt three times, explicitly choosing CPU, GPU, then TPU/NPU (sep
 
 ## 8. Optional: in-app update check
 
-Settings > Check for updates. With v0.2.1 being the latest release, EdgeDeck should report that it is up to date;
+Settings > Check for updates. With v0.3.0 being the latest release, EdgeDeck should report that it is up to date;
 when a newer release exists it shows its SHA-256 and an **Open release page** button (EdgeDeck never downloads or
 installs APKs itself). No network request should happen unless you start the check or opted in to checks on start.
 
@@ -161,5 +162,36 @@ Attach:
 - The `files/tensor_hooks` listing (debug build)
 
 Open an issue on [GitHub Issues](https://github.com/notsogood1/EdgeDeck/issues) with these attached.
+
+## 10. Galaxy S26 (Snapdragon)
+
+The same `EdgeDeck-v0.3.0.apk` installs on the US Galaxy S26/S26+/S26 Ultra (`adb install -r`). Nothing on an
+S26 has been tested yet.
+
+```bash
+adb shell getprop ro.soc.manufacturer      # expected QTI (unverified)
+adb shell getprop ro.soc.model             # expected SM8850 or a variant such as SM8850-AC (unverified)
+adb shell ls -l /vendor/lib64/libcdsprpc.so
+```
+
+1. **Home → Device** should show the SoC as Snapdragon 8 Elite Gen 5 with **NPU: Hexagon V81**, and the NPU row as
+   **NPU (Hexagon)**. *Available* lists any missing piece by name (Qualcomm dispatch, `libQnnHtp.so`,
+   `libQnnSystem.so`, `libQnnHtpV81Stub.so`/`Skel.so`, `libcdsprpc.so`).
+2. **NPU model:** Library → Hugging Face → `litert-community/Gemma3-1B-IT` → `Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm`
+   (693 MB; the file row should say "matches this device"). Bundles for `sm8750`/`sm8650`/`sm8550` are for other
+   Hexagon generations and will be marked incompatible for the NPU.
+3. Load it on **NPU (Hexagon)** and chat. On failure the NPU row shows *Error* with the runtime message; nothing
+   falls back to CPU/GPU.
+4. **GPU (Adreno) / CPU:** load a generic model (e.g. `gemma-4-E2B-it.litertlm`, or
+   `Qwen3.5-4B_mixed_int4_gpu_composite_v0200.litertlm` for the GPU) and pick the backend explicitly.
+
+```bash
+adb logcat -v time | grep -i -E "edgedeck|litert|qnn|htp|dsp|adsp|cdsp|fastrpc" | tee edgedeck-s26.txt
+```
+
+EdgeDeck sets `ADSP_LIBRARY_PATH` to the app's native library dir (plus the vendor DSP paths) before an NPU load on
+Snapdragon; the value is logged under the `EdgeDeckInference` tag.
+
+---
 
 [← Back to README](../README.md)

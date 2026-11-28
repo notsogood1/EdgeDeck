@@ -14,9 +14,15 @@ import com.edgedeck.domain.CompatibilityReport.Severity
  *    minRuntimeVersion newer than the bundled runtime -> BLOCKER (every backend INCOMPATIBLE)
  *  - model size > 90% of total RAM -> BLOCKER; > 60% -> WARNING
  *  - per backend: not listed in ModelInfo.supportedBackends(TEXT) -> INCOMPATIBLE
- *  - NPU: listed but no SoC name -> UNKNOWN; SoC name differs from Build.SOC_MODEL (normalized)
- *    -> INCOMPATIBLE; NPU brand other than Google Tensor -> INCOMPATIBLE; dispatch library missing
- *    from the APK -> INCOMPATIBLE; vendor EdgeTPU library not found -> WARNING
+ *  - NPU on a Google Tensor (or non-Qualcomm) device: listed but no SoC name -> UNKNOWN; SoC name
+ *    differs from Build.SOC_MODEL (normalized) -> INCOMPATIBLE; NPU brand other than Google Tensor ->
+ *    INCOMPATIBLE; dispatch library missing from the APK -> INCOMPATIBLE; vendor EdgeTPU library not
+ *    found -> WARNING
+ *  - NPU on a Qualcomm device: model targets another vendor (SoC name or brand) -> INCOMPATIBLE with
+ *    both names; no SoC name -> UNKNOWN; SoC differs (e.g. an SM8750 bundle on SM8850: other Hexagon
+ *    generation) -> INCOMPATIBLE; runtime files not checked -> UNKNOWN; LiteRT Qualcomm dispatch or a
+ *    QNN library (libQnnHtp.so, libQnnSystem.so, Hexagon Stub/Skel) missing -> INCOMPATIBLE, each named;
+ *    Hexagon generation unknown -> UNKNOWN; vendor libcdsprpc.so not found -> WARNING
  *  - GPU: libOpenCL.so not found at the probed paths -> WARNING
  *  - overall = best per-backend verdict (blockers force INCOMPATIBLE everywhere)
  */
@@ -119,9 +125,17 @@ class DefaultCompatibilityChecker : CompatibilityChecker {
     }
 
     private fun npuVerdict(inspection: ModelInspection, device: DeviceProfile, findings: MutableList<Finding>): Verdict {
+        if (SocCatalog.vendorOf(device.socManufacturer, device.socModel) == SocVendor.QUALCOMM) {
+            return qualcommNpuVerdict(inspection, device, findings)
+        }
         val brand = inspection.npuBrand
         if (brand != null && !brand.equals("GOOGLE_TENSOR", ignoreCase = true) && !brand.equals("UNKNOWN", ignoreCase = true)) {
-            findings += Finding(Severity.BLOCKER, "NPU: model was compiled for NPU brand $brand, not Google Tensor.")
+            val socPart = inspection.npuSocName?.takeIf { it.isNotBlank() }?.let { " (SoC ${SocCatalog.describeName(it)})" } ?: ""
+            findings += Finding(
+                Severity.BLOCKER,
+                "NPU: model was compiled for NPU brand $brand$socPart, not Google Tensor; this device is " +
+                    "${BackendStatusRules.deviceVendorText(device)}.",
+            )
             return Verdict.INCOMPATIBLE
         }
         val soc = inspection.npuSocName
@@ -151,6 +165,84 @@ class DefaultCompatibilityChecker : CompatibilityChecker {
             }
             true -> {
                 findings += Finding(Severity.INFO, "NPU: model SoC \"$soc\" matches device SOC_MODEL \"${device.socModel}\".")
+                Verdict.COMPATIBLE
+            }
+        }
+    }
+
+    private fun qualcommNpuVerdict(inspection: ModelInspection, device: DeviceProfile, findings: MutableList<Finding>): Verdict {
+        val deviceSoc = device.soc
+        val deviceText = "${deviceSoc.displayName}, ${deviceSoc.hexagonLabel ?: "Hexagon generation unknown"}"
+        val soc = inspection.npuSocName?.takeIf { it.isNotBlank() }
+        val socVendor = SocCatalog.vendorOfSocName(soc)
+        val brandVendor = SocCatalog.vendorOfBrand(inspection.npuBrand)
+        val otherVendor = listOfNotNull(socVendor, brandVendor).firstOrNull { it != SocVendor.QUALCOMM }
+        if (otherVendor != null) {
+            val target = listOfNotNull(
+                soc?.let { "SoC \"$it\"" },
+                inspection.npuBrand?.takeIf { brandVendor != null }?.let { "brand $it" },
+            ).joinToString(", ")
+            findings += Finding(
+                Severity.BLOCKER,
+                "NPU: model was compiled for ${otherVendor.label} ($target); this device is Qualcomm Snapdragon " +
+                    "SOC_MODEL \"${device.socModel}\" ($deviceText). An NPU model only runs on the vendor and SoC it was compiled for.",
+            )
+            return Verdict.INCOMPATIBLE
+        }
+        if (soc == null) {
+            findings += Finding(
+                Severity.WARNING,
+                "NPU: model lists NPU but reports no target SoC name; cannot confirm it was compiled for ${device.socModel}." +
+                    BackendStatusRules.requiredSocNote(device),
+            )
+            return Verdict.UNKNOWN
+        }
+        if (!SocCatalog.matches(soc, device.socModel)) {
+            findings += Finding(
+                Severity.BLOCKER,
+                "NPU: model was compiled for SoC ${SocCatalog.describeName(soc)} but this device reports SOC_MODEL " +
+                    "\"${device.socModel}\" ($deviceText, manufacturer \"${device.socManufacturer}\")." +
+                    BackendStatusRules.qualcommMismatchNote(soc, device),
+            )
+            return Verdict.INCOMPATIBLE
+        }
+        val facts = device.npuRuntime?.takeIf { it.vendor == SocVendor.QUALCOMM }
+        if (facts == null) {
+            findings += Finding(Severity.WARNING, "NPU: the Qualcomm NPU runtime libraries in this build have not been checked.")
+            return Verdict.UNKNOWN
+        }
+        val missing = buildList {
+            if (!facts.dispatchLibraryPresent) add(facts.dispatchLibrary)
+            addAll(facts.missingRuntimeLibraries)
+        }
+        if (missing.isNotEmpty()) {
+            missing.forEach { findings += Finding(Severity.BLOCKER, "NPU: ${QualcommNpu.describeMissing(it)}.") }
+            return Verdict.INCOMPATIBLE
+        }
+        if (deviceSoc.hexagon == null) {
+            findings += Finding(
+                Severity.WARNING,
+                "NPU: SOC_MODEL \"${device.socModel}\" is not in EdgeDeck's SoC catalog, so the Hexagon generation and the " +
+                    "matching QNN HTP skel library are unknown.",
+            )
+            return Verdict.UNKNOWN
+        }
+        val driver = facts.vendorDriverLibrary ?: QualcommNpu.VENDOR_FASTRPC_PATH
+        return when (facts.vendorDriverPresent) {
+            false -> {
+                findings += Finding(Severity.WARNING, "NPU: vendor $driver (FastRPC to the Hexagon DSP) was not found; NPU initialization may fail.")
+                Verdict.COMPATIBLE_WITH_WARNINGS
+            }
+            null -> {
+                findings += Finding(Severity.INFO, "NPU: presence of vendor $driver could not be determined.")
+                Verdict.COMPATIBLE
+            }
+            true -> {
+                findings += Finding(
+                    Severity.INFO,
+                    "NPU: model SoC \"$soc\" matches device SOC_MODEL \"${device.socModel}\" ($deviceText); " +
+                        "LiteRT Qualcomm dispatch and QNN runtime libraries are bundled.",
+                )
                 Verdict.COMPATIBLE
             }
         }

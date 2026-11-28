@@ -314,4 +314,28 @@ EdgeDeck uses the bundle as-is and leaves the ExperimentalFlags NPU overrides nu
   somewhere else, or SELinux may hide them. A "not found" result produces a warning, not a hard block,
   and the user can still try to initialize.
 
+## Qualcomm Snapdragon NPU (v0.3.0)
+
+One APK carries both NPU paths; the backend is still `Backend.NPU(nativeLibraryDir = applicationInfo.nativeLibraryDir)`
+and LiteRT picks the dispatch library that matches the bundle.
+
+| Piece | Version | Notes |
+| :--- | :--- | :--- |
+| `litert-npu-runtime-qualcomm` | 2.4.0 | `libLiteRtDispatch_Qualcomm.so` exports `LiteRtDispatchQueryInterface` (the versioned ABI `libLiteRt` 2.4.0 requires) and dlopens `libQnnHtp.so` / `libQnnSystem.so`; reads `ADSP_LIBRARY_PATH` |
+| `com.qualcomm.qti:qnn-runtime` | 2.52.0 | = QAIRT 2.52.0.261104, the version LiteRT v2.4.0 pins in `third_party/qairt/workspace.bzl`. Bundled: `libQnnHtp.so`, `libQnnSystem.so`, `libQnnHtpPrepare.so`, `libQnnHtpV73/V75/V79/V81Stub.so` + `Skel.so` (DSP/GPU backends and other Hexagon versions excluded) |
+
+* **SoC → Hexagon:** SM8850 (Snapdragon 8 Elite Gen 5, US Galaxy S26) V81 · SM8750 V79 · SM8650 V75 · SM8550 V73.
+  "For Galaxy" variant suffixes (`SM8850-AC`) are treated as the base chip.
+* **Available** on Snapdragon requires the Qualcomm dispatch, `libQnnHtp.so`, `libQnnSystem.so`, the device's
+  Hexagon Stub/Skel in `nativeLibraryDir`, and `/vendor/lib64/libcdsprpc.so`; each missing piece is named.
+* Before an NPU load on Snapdragon EdgeDeck sets `ADSP_LIBRARY_PATH="<nativeLibraryDir>;/vendor/dsp/cdsp;/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp;/dsp"`
+  (logged; failure to set it is logged and never changes the backend). Tensor telemetry hooks are only set on Tensor.
+* **Models:** LiteRT-LM NPU bundles are AOT-compiled per SoC. For the US S26 the published test model is
+  `litert-community/Gemma3-1B-IT` → `Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm`. LiteRT's on-device (JIT) compilation
+  for Qualcomm applies to `CompiledModel`, not to LiteRT-LM LLM bundles.
+* **Unverified:** everything above on a real S26 (SoC strings, `libcdsprpc` access, QNN loading from the app, NPU
+  execution).
+
+---
+
 [← Back to README](../README.md)

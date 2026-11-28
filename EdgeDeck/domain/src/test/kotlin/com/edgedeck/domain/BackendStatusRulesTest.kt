@@ -29,7 +29,10 @@ class BackendStatusRulesTest {
         assertTrue(status(BackendKind.NPU).available is Evidence.Yes)
         assertTrue(status(BackendKind.NPU, device = device(edgeTpu = null)).available is Evidence.Unknown)
         assertTrue(status(BackendKind.NPU, device = device(dispatch = false)).available is Evidence.No)
-        assertTrue(status(BackendKind.NPU, device = device(socManufacturer = "QTI", socModel = "SM8650")).available is Evidence.No)
+        // Qualcomm device: the Qualcomm runtime facts decide (Tensor dispatch presence is irrelevant).
+        assertTrue(status(BackendKind.NPU, device = device(socManufacturer = "QTI", socModel = "SM8650", npuRuntime = qualcommFacts(missing = QNN_V81_LIBS))).available is Evidence.No)
+        assertTrue(status(BackendKind.NPU, device = device(socManufacturer = "QTI", socModel = "SM8650")).available is Evidence.Unknown)
+        assertTrue(status(BackendKind.NPU, device = device(socManufacturer = "Mediatek", socModel = "MT6991")).available is Evidence.No)
         assertTrue(status(BackendKind.CPU, device = null).available is Evidence.Unknown)
     }
 

@@ -13,6 +13,10 @@ import com.edgedeck.domain.DeviceProfile
 import com.edgedeck.domain.DeviceSnapshot
 import com.edgedeck.domain.Metric
 import com.edgedeck.domain.MetricSource
+import com.edgedeck.domain.NpuRuntimeFacts
+import com.edgedeck.domain.QualcommNpu
+import com.edgedeck.domain.SocCatalog
+import com.edgedeck.domain.SocVendor
 import java.io.File
 
 /** Device facts and live telemetry, read only from Android platform APIs. */
@@ -28,19 +32,62 @@ class AndroidDeviceProbe(private val context: Context) : DeviceProbe {
     private fun readProfile(): DeviceProfile {
         val mem = ActivityManager.MemoryInfo().also { activityManager?.getMemoryInfo(it) }
         val nativeDir = context.applicationInfo.nativeLibraryDir
+        val socManufacturer = Build.SOC_MANUFACTURER.orEmpty()
+        val socModel = Build.SOC_MODEL.orEmpty()
+        val tensorDispatch = nativeDir != null && fileExists(File(nativeDir, RuntimeInfo.NPU_DISPATCH_LIBRARY)) == true
+        val edgeTpu = anyExists(RuntimeInfo.VENDOR_EDGETPU_PATHS)
         return DeviceProfile(
             manufacturer = Build.MANUFACTURER.orEmpty(),
             model = Build.MODEL.orEmpty(),
-            socManufacturer = Build.SOC_MANUFACTURER.orEmpty(),
-            socModel = Build.SOC_MODEL.orEmpty(),
+            socManufacturer = socManufacturer,
+            socModel = socModel,
             sdkInt = Build.VERSION.SDK_INT,
             supportedAbis = Build.SUPPORTED_ABIS?.toList().orEmpty(),
             totalRamBytes = if (activityManager != null) mem.totalMem else 0L,
-            npuDispatchLibraryPresent = nativeDir != null && fileExists(File(nativeDir, RuntimeInfo.NPU_DISPATCH_LIBRARY)) == true,
-            vendorEdgeTpuLibraryPresent = anyExists(RuntimeInfo.VENDOR_EDGETPU_PATHS),
+            npuDispatchLibraryPresent = tensorDispatch,
+            vendorEdgeTpuLibraryPresent = edgeTpu,
             openClLibraryPresent = anyExists(RuntimeInfo.OPENCL_PATHS),
             runtimeVersion = RuntimeInfo.LITERT_LM_VERSION,
+            npuRuntime = npuRuntimeFacts(socManufacturer, socModel, nativeDir, tensorDispatch, edgeTpu),
         )
+    }
+
+    /**
+     * NPU runtime files for the device's SoC vendor. Qualcomm: LiteRT Qualcomm dispatch, QNN HTP /
+     * System and the Hexagon Stub/Skel for this SoC in the native library dir, and vendor
+     * libcdsprpc.so. Google Tensor: the same facts the legacy fields hold. Others: null.
+     */
+    private fun npuRuntimeFacts(
+        socManufacturer: String,
+        socModel: String,
+        nativeDir: String?,
+        tensorDispatch: Boolean,
+        edgeTpu: Boolean?,
+    ): NpuRuntimeFacts? {
+        val soc = SocCatalog.identify(socManufacturer, socModel)
+        fun bundled(name: String) = nativeDir != null && fileExists(File(nativeDir, name)) == true
+        return when (soc.vendor) {
+            SocVendor.QUALCOMM -> {
+                val required = QualcommNpu.requiredRuntimeLibraries(soc.hexagon)
+                NpuRuntimeFacts(
+                    vendor = SocVendor.QUALCOMM,
+                    dispatchLibrary = RuntimeInfo.QUALCOMM_DISPATCH_LIBRARY,
+                    dispatchLibraryPresent = bundled(RuntimeInfo.QUALCOMM_DISPATCH_LIBRARY),
+                    requiredRuntimeLibraries = required,
+                    missingRuntimeLibraries = required.filterNot(::bundled),
+                    vendorDriverLibrary = RuntimeInfo.QUALCOMM_FASTRPC_PATH,
+                    vendorDriverPresent = fileExists(File(RuntimeInfo.QUALCOMM_FASTRPC_PATH)),
+                )
+            }
+            SocVendor.GOOGLE_TENSOR -> NpuRuntimeFacts(
+                vendor = SocVendor.GOOGLE_TENSOR,
+                dispatchLibrary = RuntimeInfo.NPU_DISPATCH_LIBRARY,
+                dispatchLibraryPresent = tensorDispatch,
+                vendorDriverLibrary = RuntimeInfo.VENDOR_EDGETPU_PATHS.first(),
+                vendorDriverPresent = edgeTpu,
+            )
+            else -> null
+        }
     }
 
     /** true if any path exists, false if all were checked and none exists, null if a check was denied. */

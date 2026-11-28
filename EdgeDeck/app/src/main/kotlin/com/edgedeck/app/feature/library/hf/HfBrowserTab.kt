@@ -64,6 +64,7 @@ import com.edgedeck.app.ui.theme.Carbon
 import com.edgedeck.domain.HF_GATED_MESSAGE
 import com.edgedeck.domain.HfDownloadProgress
 import com.edgedeck.domain.HfFileKey
+import com.edgedeck.app.ui.components.DeviceSocHolder
 import com.edgedeck.domain.HfFilenameHints
 import com.edgedeck.domain.HfModelDetails
 import com.edgedeck.domain.HfModelFile
@@ -470,6 +471,14 @@ private fun FileRow(
                 "Parsed from the file name only; not verified. Import inspects the file with LiteRT-LM.",
                 style = MaterialTheme.typography.labelSmall,
                 color = Carbon.Gray,
+            )
+        }
+        fileSocHints(file.fileName, DeviceSocHolder.soc).forEach { hint ->
+            Text(
+                fileSocHintLine(hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (hint.matchesDevice) Carbon.White else Carbon.Gray,
+                fontWeight = if (hint.matchesDevice) FontWeight.SemiBold else null,
             )
         }
         val blockedReason = when {

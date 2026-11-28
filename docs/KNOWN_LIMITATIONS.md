@@ -6,7 +6,7 @@ What is unverified in EdgeDeck v0.2.0, what is limited by design, and what to ex
 
 ---
 
-## Not verified (no physical Pixel 10 was available)
+## Not verified on device
 
 | Area | Limitation |
 | :--- | :--- |
@@ -19,6 +19,8 @@ What is unverified in EdgeDeck v0.2.0, what is limited by design, and what to ex
 | **`LiteRtStamp` fallback** | Reading the bundle's build stamp has not been exercised on a device, and not every published bundle may carry one. The filename fallback is a guess by nature and is labelled as such |
 | **CPU/GPU on the Tensor_G5 bundle** | Whatever `ModelInfo.supportedBackends` reports after import; not tested |
 | **Hugging Face and update flows** | Not exercised end to end on a phone |
+| **Snapdragon / Galaxy S26 (v0.3.0)** | Not tested on an S26. Unverified: the exact `Build.SOC_MANUFACTURER`/`SOC_MODEL` strings (EdgeDeck accepts "QTI"/"Qualcomm" and `SM8850` incl. "-Ax" variant suffixes), that the app can open `/vendor/lib64/libcdsprpc.so`, that the bundled QNN runtime loads from the app with `ADSP_LIBRARY_PATH` set to the app's native library dir, and NPU execution of the published `Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm`. Adreno GPU/CPU use the same paths as on the Pixel |
+| **Qualcomm NPU models** | Only bundles AOT-compiled for the device's exact SoC run on its NPU (SM8850 for the US S26); SM8750/SM8650/SM8550 bundles are for other Hexagon generations |
 
 ---
 
@@ -53,7 +55,7 @@ What is unverified in EdgeDeck v0.2.0, what is limited by design, and what to ex
 | :--- | :--- |
 | **aapt2** | A native build from AOSP `android-17.0.0_r1` (version 2.20) via `android.aapt2FromMavenOverride`, not Google's Maven binary (see [aapt2 on ARM64](AAPT2_ARM64.md)). AGP prints an "experimental option" warning for it |
 | **Build time** | On a Raspberry Pi 4, a clean build takes about 12 min; a from-source aapt2 about 1.5–2 h |
-| **APK size** | About 90 MB (LiteRT, GPU accelerator, LiteRT-LM JNI, Tensor dispatch + compiler plugin), unminified |
+| **APK size** | Larger from v0.3.0: Qualcomm QNN runtime (HTP + Hexagon V73–V81) is bundled alongside LiteRT, the GPU accelerator, LiteRT-LM JNI and both NPU dispatch libraries; unminified |
 | **`androidx.work`** | Pulled in transitively by `litert-api`; its permissions are removed from the manifest. Its components remain declared but unused |
 
 ---

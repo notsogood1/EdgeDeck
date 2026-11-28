@@ -15,6 +15,9 @@ import com.edgedeck.domain.InferenceEngine
 import com.edgedeck.domain.Metric
 import com.edgedeck.domain.MetricSource
 import com.edgedeck.domain.ModelEntry
+import com.edgedeck.domain.QualcommNpu
+import com.edgedeck.domain.SocCatalog
+import com.edgedeck.domain.SocVendor
 import com.edgedeck.domain.InferenceActivity
 import com.edgedeck.domain.TelemetryConfirmation
 import com.edgedeck.domain.TpuTelemetry
@@ -170,7 +173,9 @@ class LiteRtInferenceEngine(
         // The 0.20.0 NPU flags (enableNeonForNpuGreedySampling, useHwMaskingForNpu, useHwCacheUpdateForNpu,
         // useHwPleForNpu) are deliberately left null so the runtime uses the bundle's
         // llm_npu_executor_metadata unchanged.
-        configureTpuHooks(model, backend, settings)
+        val vendor = currentSocVendor()
+        configureTpuHooks(model, backend, settings, vendor)
+        if (backend == BackendKind.NPU && vendor == SocVendor.QUALCOMM) configureQualcommDsp()
 
         val cacheDir = if (settings.useRuntimeCacheDir) {
             File(context.cacheDir, "litertlm").apply { mkdirs() }.absolutePath
@@ -473,9 +478,11 @@ class LiteRtInferenceEngine(
      * with Settings.tensorTelemetryHooks; unset for every other load. A failure here only disables
      * the hooks (logged); it never changes the backend.
      */
-    private fun configureTpuHooks(model: ModelEntry, backend: BackendKind, settings: AppSettings) {
+    private fun configureTpuHooks(model: ModelEntry, backend: BackendKind, settings: AppSettings, vendor: SocVendor?) {
         hookFiles = null
-        if (backend != BackendKind.NPU || !settings.tensorTelemetryHooks) {
+        // Tensor-only: on a device known not to be Google Tensor the hooks are never armed.
+        val tensorOrUnknown = vendor == null || vendor == SocVendor.GOOGLE_TENSOR
+        if (backend != BackendKind.NPU || !settings.tensorTelemetryHooks || !tensorOrUnknown) {
             runCatching { Os.unsetenv(TpuHooks.ENV_VAR) }.onFailure { Log.w(TAG, "unsetenv failed", it) }
             return
         }
@@ -495,6 +502,33 @@ class LiteRtInferenceEngine(
         } catch (t: Throwable) {
             Log.w(TAG, "Could not arm Tensor telemetry hooks", t)
             runCatching { Os.unsetenv(TpuHooks.ENV_VAR) }
+        }
+    }
+
+    /** SoC vendor from the device profile (read now if the init-time read has not finished); null if unknown. */
+    private fun currentSocVendor(): SocVendor? {
+        val profile = deviceProfile ?: runCatching { deviceProbe.profile() }.getOrNull()?.also { deviceProfile = it }
+        return profile?.let { SocCatalog.vendorOf(it.socManufacturer, it.socModel) }
+    }
+
+    /**
+     * Qualcomm NPU: LiteRT's Qualcomm dispatch loads the QNN HTP backend, which has the Hexagon DSP
+     * load the matching Skel library from ADSP_LIBRARY_PATH. Points it at the app's native library
+     * dir first, then the system DSP dirs. A failure is logged and the load continues on NPU as
+     * requested (no backend change); the runtime then reports its own error if the DSP side fails.
+     */
+    private fun configureQualcommDsp() {
+        val nativeDir = context.applicationInfo.nativeLibraryDir
+        if (nativeDir == null) {
+            Log.w(TAG, "nativeLibraryDir is null; ${RuntimeInfo.ADSP_LIBRARY_PATH_ENV} not set")
+            return
+        }
+        val value = QualcommNpu.adspLibraryPath(nativeDir)
+        try {
+            Os.setenv(RuntimeInfo.ADSP_LIBRARY_PATH_ENV, value, true)
+            Log.i(TAG, "${RuntimeInfo.ADSP_LIBRARY_PATH_ENV}=$value")
+        } catch (t: Throwable) {
+            Log.w(TAG, "Could not set ${RuntimeInfo.ADSP_LIBRARY_PATH_ENV}; continuing with the NPU load", t)
         }
     }
 

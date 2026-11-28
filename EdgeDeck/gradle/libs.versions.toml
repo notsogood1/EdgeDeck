@@ -18,6 +18,11 @@ litert = "2.4.0"
 # Google Tensor dispatch runtime with the versioned Dispatch C ABI (exports
 # LiteRtDispatchQueryInterface) required by libLiteRt.so 2.4.0. See docs/INFERENCE.md.
 litertNpuGoogleTensor = "2.4.0"
+# Qualcomm dispatch for LiteRT 2.4.0 (Apache-2.0; exports LiteRtDispatchQueryInterface)
+litertNpuQualcomm = "2.4.0"
+# Qualcomm QNN runtime matching LiteRT v2.4.0's pinned QAIRT 2.52.0.261104 (third_party/qairt/workspace.bzl).
+# Qualcomm license ("Qualcomm AI Hub Model License"); bundled by default (opt out: -Pedgedeck.bundleQnn=false).
+qnnRuntime = "2.52.0"
 junit = "4.13.2"
 
 [libraries]
@@ -48,6 +53,8 @@ koin-test = { module = "io.insert-koin:koin-test", version.ref = "koin" }
 litertlm-android = { module = "com.google.ai.edge.litertlm:litertlm-android", version.ref = "litertlm" }
 litert = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
 litert-gpu = { module = "com.google.ai.edge.litert:litert-gpu", version.ref = "litert" }
+litert-npu-qualcomm = { module = "com.google.ai.edge.litert:litert-npu-runtime-qualcomm", version.ref = "litertNpuQualcomm" }
+qnn-runtime = { module = "com.qualcomm.qti:qnn-runtime", version.ref = "qnnRuntime" }
 litert-npu-google-tensor = { module = "com.google.ai.edge.litert:litert-npu-runtime-google-tensor", version.ref = "litertNpuGoogleTensor" }
 junit = { module = "junit:junit", version.ref = "junit" }
 

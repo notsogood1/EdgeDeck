@@ -5,6 +5,8 @@ import com.edgedeck.domain.HfDownloadProgress
 import com.edgedeck.domain.HfModelDetails
 import com.edgedeck.domain.HfModelSummary
 import com.edgedeck.domain.ImportState
+import com.edgedeck.domain.SocCatalog
+import com.edgedeck.domain.SocInfo
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -130,4 +132,43 @@ fun HfDownloadProgress.statusText(): String = when (this) {
         entry.inspectionError?.let { append(" · Inspection failed: ").append(it) }
     }
     is HfDownloadProgress.Failed -> message
+}
+
+/**
+ * A SoC named in a `.litertlm` file name (not verified: import inspects the file with LiteRT-LM).
+ *
+ * @property label e.g. "Snapdragon SM8850", "Qualcomm QCS8275", "Tensor_G5".
+ * @property matchesDevice true only when the hinted SoC equals the device SoC.
+ */
+data class FileSocHint(val label: String, val socId: String, val matchesDevice: Boolean)
+
+private val qualcommFileSoc = Regex("""(?i)(?:^|[^a-z0-9])(?:qualcomm[_\-]?)?(sm|qcs)(\d{4})(?![0-9])""")
+private val tensorFileSoc = Regex("""(?i)tensor[_\-]?g(\d+)""")
+
+/** SoC hints parsed from the file name only (Tensor first, then Qualcomm). */
+fun fileSocHints(fileName: String, device: SocInfo?): List<FileSocHint> {
+    val name = fileName.substringAfterLast('/').removeSuffix(".litertlm")
+    val ids = buildList {
+        tensorFileSoc.findAll(name).forEach { add("Tensor_G" + it.groupValues[1]) }
+        qualcommFileSoc.findAll(name).forEach { add(it.groupValues[1].uppercase() + it.groupValues[2]) }
+    }.distinct()
+    return ids.map { id ->
+        val label = when {
+            id.startsWith("SM") -> "Snapdragon $id"
+            id.startsWith("QCS") -> "Qualcomm $id"
+            else -> id
+        }
+        val matches = device != null &&
+            SocCatalog.vendorOfSocName(id) == device.vendor &&
+            SocCatalog.matches(id, device.id)
+        FileSocHint(label, id, matches)
+    }
+}
+
+/** One line per hint, e.g. "Snapdragon SM8850 (Snapdragon 8 Elite Gen 5) · filename hint, not verified · matches this device". */
+fun fileSocHintLine(hint: FileSocHint): String = buildString {
+    append(hint.label)
+    SocCatalog.qualcommMarketingName(hint.socId)?.let { append(" (").append(it).append(')') }
+    append(" · filename hint, not verified")
+    if (hint.matchesDevice) append(" · matches this device")
 }

@@ -38,13 +38,36 @@ import com.edgedeck.domain.BackendKind
 import com.edgedeck.domain.BackendState
 import com.edgedeck.domain.BackendStatus
 import com.edgedeck.domain.Evidence
+import com.edgedeck.domain.SocInfo
+import com.edgedeck.domain.SocVendor
 
 /* ---- Pure helpers (unit-tested) ---------------------------------------------------------- */
 
-fun backendDisplayName(kind: BackendKind): String = when (kind) {
+/**
+ * The device's SoC (from Build.SOC_MANUFACTURER / Build.SOC_MODEL), set once at app start by
+ * EdgeDeckApp. Null until set (and in unit tests), in which case labels keep the Tensor wording of
+ * EdgeDeck's original target device.
+ */
+object DeviceSocHolder {
+    @Volatile var soc: SocInfo? = null
+}
+
+/** Backend label for this device ([DeviceSocHolder]). */
+fun backendDisplayName(kind: BackendKind): String = backendDisplayName(kind, DeviceSocHolder.soc?.vendor)
+
+/**
+ * Backend label by device SoC vendor: NPU = "TPU / NPU (Tensor)" on Google Tensor (or vendor not yet
+ * known), "NPU (Hexagon)" on Qualcomm Snapdragon, "NPU" otherwise; GPU = "GPU (Adreno, OpenCL)" on
+ * Qualcomm, "GPU" otherwise.
+ */
+fun backendDisplayName(kind: BackendKind, vendor: SocVendor?): String = when (kind) {
     BackendKind.CPU -> "CPU"
-    BackendKind.GPU -> "GPU"
-    BackendKind.NPU -> "TPU / NPU (Tensor)"
+    BackendKind.GPU -> if (vendor == SocVendor.QUALCOMM) "GPU (Adreno, OpenCL)" else "GPU"
+    BackendKind.NPU -> when (vendor) {
+        null, SocVendor.GOOGLE_TENSOR -> "TPU / NPU (Tensor)"
+        SocVendor.QUALCOMM -> "NPU (Hexagon)"
+        else -> "NPU"
+    }
 }
 
 /** The five evidence rungs in ladder order, labelled for display. */

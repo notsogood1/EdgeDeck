@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-Build and unit test results for EdgeDeck v0.2.1 on the Raspberry Pi 4 build host, plus what was not run.
+Build and unit test results for EdgeDeck v0.3.0 on the Raspberry Pi 4 build host, plus what was not run.
 All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, no device.
 
 ---
@@ -13,7 +13,7 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 | :--- | :--- |
 | Date | 2026-11-28 |
 | Command | `./gradlew assembleRelease assembleDebug :domain:test testDebugUnitTest --continue` |
-| Result | **BUILD SUCCESSFUL** — **265 unit tests, 0 failures, 0 errors, 0 skipped** |
+| Result | **BUILD SUCCESSFUL** — **304 unit tests, 0 failures, 0 errors, 0 skipped** |
 
 
 ---
@@ -22,7 +22,7 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 
 | Property | Value |
 | :--- | :--- |
-| Package | `com.edgedeck.app` 0.2.1 (versionCode 3) |
+| Package | `com.edgedeck.app` 0.3.0 (versionCode 4) |
 | SDK levels | minSdk 31, targetSdk 37, compileSdk 37.2 |
 | ABI | `arm64-v8a` only |
 | Signing | Release key, APK Signature Scheme v2 + v3 |
@@ -32,9 +32,9 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 
 | Property | Value |
 | :--- | :--- |
-| File | `EdgeDeck-v0.2.1.apk` (release build) |
-| Size | 69,158,515 bytes |
-| SHA-256 | `00a6764995947df05a5156dac24ed39dbfb5f00ac8ff19df2c3cc99704be70c2` |
+| File | `EdgeDeck-v0.3.0.apk` (release build; Tensor + Qualcomm dispatch, QNN 2.52.0 HTP V73–V81) |
+| Size | 130,456,001 bytes |
+| SHA-256 | `67888942db72ead45b61572df0dcc3bf26379e3d10d6b41a2693bb7847c31d7c` |
 | Signing certificate SHA-256 | `ec36495d9802860840d5039eca5ef7cd2c2105cba7a7250317a374ec63a7d483` (CN=EdgeDeck, O=EdgeDeck) |
 | `apksigner verify` | Verifies (APK Signature Scheme v3; v2 not required at minSdk 31) |
 
@@ -48,6 +48,9 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 | domain | BackendStatusRulesTest | 9 |
 | domain | DefaultCompatibilityCheckerTest | 16 |
 | domain | ModelSettingsTest | 7 |
+| domain | QualcommCompatibilityTest | 15 |
+| domain | SocCatalogTest | 13 |
+| domain | SocCatalogVariantSuffixTest | 1 |
 | domain | VersionsTest | 4 |
 | data | DataStoreConversationRepositoryTest | 4 |
 | data | DataStoreModelLibraryRepositoryTest | 6 |
@@ -62,11 +65,14 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 | data | SimpleRepositoriesTest | 4 |
 | data | UpdateRulesTest | 20 |
 | inference | GenerationLogicTest | 14 |
-| inference | LiteRtLmBundleReaderTest | 6 |
+| inference | LiteRtLmBundleReaderTest | 8 |
 | app | BackendStatusTextTest | 5 |
+| app | BackendVendorLabelTest | 2 |
 | app | ChatLogicTest | 12 |
 | app | ChatModelSwitchTest | 8 |
 | app | ChatViewModelTest | 7 |
+| app | DeviceSocRowsTest | 3 |
+| app | FileSocHintsTest | 3 |
 | app | FormatTest | 7 |
 | app | HfBrowserLogicTest | 7 |
 | app | HfBrowserViewModelTest | 5 |
@@ -80,7 +86,7 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 | app | SessionControllerTest | 15 |
 | app | SettingsOptionsTest | 4 |
 | app | UpdateFormattingTest | 3 |
-| **Total** | | **265** |
+| **Total** | | **304** |
 
 `LiteRtLmBundleReaderTest.officialTensorG5BundleCarriesStamp` ran against the real 3.2 GB Tensor_G5 bundle on the build host (not skipped): `LiteRtStamp` = Google / Tensor_G5.
 
@@ -106,6 +112,12 @@ mode all pass (`toolchain/aapt2-build/smoketest.log`). AGP 9.5.3 uses it for the
 
 No inference result or metric in these docs comes from a device. The steps to collect them are in
 [Pixel 10 install](PIXEL10_INSTALL.md).
+
+---
+
+## Previous: v0.2.1 (2026-11-28)
+
+265 unit tests passing; `EdgeDeck-v0.2.1.apk`, 69,158,515 bytes, SHA-256 `00a6764995947df05a5156dac24ed39dbfb5f00ac8ff19df2c3cc99704be70c2`.
 
 ---
 

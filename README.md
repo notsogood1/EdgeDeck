@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <b>On-device LLM chat for the Pixel 10 (Tensor G5), built on Google AI Edge LiteRT-LM.</b>
+  <b>On-device LLM chat for the Pixel 10 (Tensor G5) and the US Galaxy S26 (Snapdragon 8 Elite Gen 5), built on Google AI Edge LiteRT-LM.</b>
 </p>
 
 <p align="center">
@@ -31,7 +31,7 @@
 
 ### Latest release
 
-**Latest release: v0.2.1** — [release notes](docs/RELEASE_NOTES_v0.2.1.md) |
+**Latest release: v0.3.0** — [release notes](docs/RELEASE_NOTES_v0.3.0.md) |
 [download from GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases/latest) |
 [all releases](https://github.com/notsogood1/EdgeDeck/releases)
 
@@ -53,7 +53,16 @@ EdgeDeck reports what it can prove and nothing more. A backend is only shown as 
 runtime said so, a metric it cannot measure is shown as *Unavailable* (never 0), and a failed backend is
 never silently replaced by another one.
 
-### What's new in v0.2.1
+### What's new in v0.3.0
+
+* **Snapdragon support (Galaxy S26, SM8850):** one APK now carries both NPU paths and picks one at runtime from the
+  device's SoC — Google Tensor TPU/NPU on the Pixel 10, Qualcomm Hexagon NPU on Snapdragon (LiteRT Qualcomm
+  dispatch 2.4.0 + Qualcomm QNN runtime 2.52.0, bundled), plus Adreno GPU and CPU.
+* **SoC-aware compatibility:** Snapdragon SoC detection (incl. "for Galaxy" variants), Hexagon generation,
+  vendor-specific NPU checks, and Snapdragon file hints in the Hugging Face browser (e.g. `_sm8850`).
+* Test model for the S26 NPU: `litert-community/Gemma3-1B-IT` → `Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm`.
+
+### v0.2.1
 
 * **No more in-app installation:** the update check shows the new version, its notes and SHA-256 and opens
   the GitHub release page; EdgeDeck no longer downloads or installs APKs (`REQUEST_INSTALL_PACKAGES` and the
@@ -68,7 +77,7 @@ never silently replaced by another one.
 * **Chat quick model switcher** with per-model backend, generation parameters and system prompt.
 * **Simpler backend ladder** and **target SoC from the bundle's LiteRT build stamp**.
 
-Full details: [Release notes v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
+Full details: [Release notes v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
 
 ---
 
@@ -208,6 +217,7 @@ committed.
 | [Known limitations](docs/KNOWN_LIMITATIONS.md) | What is unverified, and what is by design |
 | [Test results](docs/TEST_RESULTS.md) | Build and unit test results |
 | [aapt2 on ARM64](docs/AAPT2_ARM64.md) | Building aapt2 natively for a linux-arm64 build host |
+| [Release notes v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) | What's new in v0.3.0 |
 | [Release notes v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) | What's new in v0.2.1 |
 | [Release notes v0.2.0](docs/RELEASE_NOTES_v0.2.0.md) | What's new in v0.2.0 |
 | [Release notes v0.1.0](docs/RELEASE_NOTES_v0.1.0.md) | First release (debug build) |
