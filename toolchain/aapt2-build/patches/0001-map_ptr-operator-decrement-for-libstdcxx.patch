@@ -1,0 +1,18 @@
+diff --git a/incfs/util/include/util/map_ptr.h b/incfs/util/include/util/map_ptr.h
+index 2474c44..dfe6983 100644
+--- a/incfs/util/include/util/map_ptr.h
++++ b/incfs/util/include/util/map_ptr.h
+@@ -185,6 +185,13 @@ public:
+             return *this;
+         }
+ 
++        // EdgeDeck/gcc: libstdc++ instantiates the bidirectional branch of
++        // std::advance for random-access iterators; libc++ (AOSP) does not.
++        const const_iterator& operator--() {
++            safe_ptr_ = safe_ptr_ - 1;
++            return *this;
++        }
++
+         const_iterator& operator+=(int n) {
+             safe_ptr_ = safe_ptr_ + n;
+             return *this;

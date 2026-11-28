@@ -1,0 +1,570 @@
+package com.edgedeck.inference
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import com.edgedeck.domain.AppSettings
+import com.edgedeck.domain.BackendKind
+import com.edgedeck.domain.BackendStatus
+import com.edgedeck.domain.BackendStatusRules
+import com.edgedeck.domain.DeviceProbe
+import com.edgedeck.domain.DeviceProfile
+import com.edgedeck.domain.EngineState
+import com.edgedeck.domain.GenerationEvent
+import com.edgedeck.domain.InferenceEngine
+import com.edgedeck.domain.Metric
+import com.edgedeck.domain.MetricSource
+import com.edgedeck.domain.ModelEntry
+import com.edgedeck.domain.InferenceActivity
+import com.edgedeck.domain.TelemetryConfirmation
+import com.edgedeck.domain.TpuTelemetry
+import android.system.Os
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.ExperimentalApi
+import com.google.ai.edge.litertlm.ExperimentalFlags
+import com.google.ai.edge.litertlm.LogSeverity
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.MessageCallback
+import com.google.ai.edge.litertlm.SamplerConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import com.edgedeck.domain.Conversation as ChatConversation
+
+/**
+ * LiteRT-LM 0.20.0 wrapper.
+ *
+ * - All native Engine/Conversation calls (create, initialize, createConversation, sendMessageAsync,
+ *   getBenchmarkInfo, close) run on one dedicated thread and under [mutex]. The only exception is
+ *   [Conversation.cancelProcess], which is the runtime's cross-thread cancel entry point.
+ * - The engine is initialized with exactly the requested backend. A failure becomes
+ *   [EngineState.Failed]; no other backend is ever tried.
+ */
+@OptIn(ExperimentalApi::class)
+class LiteRtInferenceEngine(
+    private val context: Context,
+    private val deviceProbe: DeviceProbe,
+) : InferenceEngine {
+
+    private val nativeDispatcher = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "edgedeck-litertlm").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + nativeDispatcher)
+    private val mutex = Mutex()
+
+    private val _state = MutableStateFlow<EngineState>(EngineState.Idle)
+    override val state: StateFlow<EngineState> = _state.asStateFlow()
+
+    private val _backendStatus = MutableStateFlow(
+        BackendStatusRules.compute(null, null, EngineState.Idle, emptyList(), runtimeBenchmarkEnabled = true),
+    )
+    override val backendStatus: StateFlow<List<BackendStatus>> = _backendStatus.asStateFlow()
+
+    // ---- Native state: only touched on nativeDispatcher while holding mutex. ----
+    private var engine: Engine? = null
+    private var engineEpoch = 0L
+    private var loadedModel: ModelEntry? = null
+    private var loadedBackend: BackendKind? = null
+    private var benchmarkEnabledForEngine = false
+    private var nativeConversation: Conversation? = null
+    private var conversationKey: ConversationKey? = null
+    /** History the native conversation is known to hold; null = unknown (forces recreation). */
+    private var nativeHistory: List<HistoryTurn>? = null
+
+    // ---- Cross-thread state. ----
+    @Volatile private var activeConversation: Conversation? = null
+    @Volatile private var activeSignals: Channel<NativeSignal>? = null
+    @Volatile private var stopRequested = false
+    @Volatile private var deviceProfile: DeviceProfile? = null
+    @Volatile private var statusModel: ModelEntry? = null
+    @Volatile private var statusBenchmarkEnabled = true
+    private val telemetry = CopyOnWriteArrayList<TelemetryConfirmation>()
+    private val activity = CopyOnWriteArrayList<InferenceActivity>()
+    private val generationErrors = java.util.concurrent.ConcurrentHashMap<BackendKind, String>()
+    private val tpuObservations = CopyOnWriteArrayList<TpuTelemetry>()
+    /** Hook dump files for the current NPU engine, null when hooks are not armed. */
+    @Volatile private var hookFiles: HookFiles? = null
+
+    private val _tpuTelemetry = MutableStateFlow<TpuTelemetry?>(null)
+    override val tpuTelemetry: StateFlow<TpuTelemetry?> = _tpuTelemetry.asStateFlow()
+
+    init {
+        scope.launch {
+            deviceProfile = try { deviceProbe.profile() } catch (t: Throwable) {
+                Log.w(TAG, "Device profile failed", t); null
+            }
+            refreshStatus()
+        }
+    }
+
+    // ------------------------------------------------------------------ load / unload
+
+    override suspend fun load(model: ModelEntry, backend: BackendKind, settings: AppSettings): EngineState {
+        stop()
+        return mutex.withLock {
+            withContext(nativeDispatcher) {
+                val previous = loadedModel
+                closeNativeLocked()
+                if (previous != null) readTpuDumps(previous.id)
+                statusModel = model
+                statusBenchmarkEnabled = settings.runtimeBenchmarkEnabled
+                _state.value = EngineState.Loading(model.id, backend)
+                refreshStatus()
+
+                val result = try {
+                    initializeLocked(model, backend, settings)
+                } catch (ce: CancellationException) {
+                    closeNativeLocked()
+                    _state.value = EngineState.Idle
+                    refreshStatus()
+                    throw ce
+                } catch (t: Throwable) {
+                    Log.e(TAG, "Engine init with $backend failed", t)
+                    EngineState.Failed(model.id, backend, describe(t))
+                }
+                if (result is EngineState.Ready) generationErrors.remove(backend)
+                _state.value = result
+                refreshStatus()
+                result
+            }
+        }
+    }
+
+    private fun initializeLocked(model: ModelEntry, backend: BackendKind, settings: AppSettings): EngineState {
+        if (!File(model.filePath).isFile) {
+            return EngineState.Failed(model.id, backend, "Model file not found: ${model.filePath}")
+        }
+        val severityName = LogSeverityNames.normalize(settings.nativeLogSeverity)
+        if (severityName == null) {
+            Log.w(TAG, "Unknown native log severity '${settings.nativeLogSeverity}', leaving runtime default")
+        } else {
+            Engine.setNativeMinLogSeverity(LogSeverity.valueOf(severityName))
+        }
+        // Read by Engine.initialize() (verified in bytecode), so it must be set before it.
+        ExperimentalFlags.enableBenchmark = settings.runtimeBenchmarkEnabled
+        // The 0.20.0 NPU flags (enableNeonForNpuGreedySampling, useHwMaskingForNpu, useHwCacheUpdateForNpu,
+        // useHwPleForNpu) are deliberately left null so the runtime uses the bundle's
+        // llm_npu_executor_metadata unchanged.
+        configureTpuHooks(model, backend, settings)
+
+        val cacheDir = if (settings.useRuntimeCacheDir) {
+            File(context.cacheDir, "litertlm").apply { mkdirs() }.absolutePath
+        } else null
+
+        val config = EngineConfig(
+            modelPath = model.filePath,
+            backend = nativeBackend(backend, settings),
+            maxNumTokens = settings.maxNumTokens?.takeIf { it > 0 },
+            cacheDir = cacheDir,
+        )
+        val startNs = SystemClock.elapsedRealtimeNanos()
+        val created = Engine(config)
+        try {
+            created.initialize()
+        } catch (t: Throwable) {
+            runCatching { created.close() }
+            throw t
+        }
+        val wallMs = (SystemClock.elapsedRealtimeNanos() - startNs) / 1_000_000
+        engine = created
+        engineEpoch++
+        loadedModel = model
+        loadedBackend = backend
+        benchmarkEnabledForEngine = settings.runtimeBenchmarkEnabled
+        return EngineState.Ready(
+            modelId = model.id,
+            backend = backend,
+            loadWallMs = wallMs,
+            runtimeInitSec = Metric.Unavailable(
+                if (settings.runtimeBenchmarkEnabled) {
+                    "LiteRT-LM reports init time only through Conversation.getBenchmarkInfo(); filled after the first completed generation if the runtime reports it."
+                } else {
+                    "Runtime benchmark disabled in Settings."
+                },
+            ),
+        )
+    }
+
+    private fun nativeBackend(kind: BackendKind, settings: AppSettings): Backend = when (kind) {
+        BackendKind.CPU -> Backend.CPU(threadCount = settings.cpuThreads?.takeIf { it > 0 })
+        BackendKind.GPU -> Backend.GPU()
+        BackendKind.NPU -> Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)
+    }
+
+    override suspend fun unload() {
+        stop()
+        mutex.withLock {
+            withContext(nativeDispatcher) {
+                val model = loadedModel
+                closeNativeLocked()
+                // Some dumps may only be flushed when the dispatch library tears down.
+                if (model != null) readTpuDumps(model.id)
+                hookFiles = null
+                _state.value = EngineState.Idle
+                refreshStatus()
+            }
+        }
+    }
+
+    private fun closeNativeLocked() {
+        closeConversationLocked()
+        engine?.let { e -> runCatching { e.close() }.onFailure { Log.w(TAG, "Engine.close failed", it) } }
+        engine = null
+        loadedModel = null
+        loadedBackend = null
+    }
+
+    private fun closeConversationLocked() {
+        nativeConversation?.let { c -> runCatching { c.close() }.onFailure { Log.w(TAG, "Conversation.close failed", it) } }
+        nativeConversation = null
+        conversationKey = null
+        nativeHistory = null
+    }
+
+    // ------------------------------------------------------------------ generation
+
+    override fun generate(conversation: ChatConversation): Flow<GenerationEvent> = flow {
+        mutex.withLock {
+            val request = ChatHistoryMapper.map(conversation)
+            if (request is GenerationRequest.Invalid) {
+                emit(GenerationEvent.Error(request.reason)); return@withLock
+            }
+            request as GenerationRequest.Valid
+            val eng = engine
+            val ready = _state.value as? EngineState.Ready
+            val backend = loadedBackend
+            val model = loadedModel
+            if (eng == null || ready == null || backend == null || model == null) {
+                emit(GenerationEvent.Error("No model is loaded.")); return@withLock
+            }
+
+            val params = conversation.params.validated()
+            val key = ConversationKey(conversation.id, params, conversation.systemPrompt, engineEpoch)
+            val conv = try {
+                obtainConversationLocked(eng, key, request.priorTurns)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Log.e(TAG, "createConversation failed", t)
+                emit(GenerationEvent.Error("Could not create conversation: ${describe(t)}")); return@withLock
+            }
+
+            val signals = Channel<NativeSignal>(Channel.UNLIMITED)
+            val nativeFinished = CompletableDeferred<Unit>()
+            val callback = object : MessageCallback {
+                override fun onMessage(message: Message) {
+                    signals.trySend(NativeSignal.Chunk(textOf(message)))
+                }
+                override fun onDone() {
+                    signals.trySend(NativeSignal.Done); signals.close(); nativeFinished.complete(Unit)
+                }
+                override fun onError(throwable: Throwable) {
+                    signals.trySend(NativeSignal.Failed(throwable)); signals.close(); nativeFinished.complete(Unit)
+                }
+            }
+
+            val acc = ChunkAccumulator(ChunkAccumulator.Mode.DELTA)
+            var firstTokenMs: Long? = null
+            var outcome: NativeSignal? = null
+            stopRequested = false
+            activeSignals = signals
+            activeConversation = conv
+            // Native state becomes unknown until this turn finishes cleanly.
+            nativeHistory = null
+            val startNs = SystemClock.elapsedRealtimeNanos()
+            try {
+                try {
+                    conv.sendMessageAsync(request.userText, callback)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    signals.trySend(NativeSignal.Failed(t)); signals.close(); nativeFinished.complete(Unit)
+                }
+                if (stopRequested) runCatching { conv.cancelProcess() }
+
+                for (signal in signals) {
+                    when (signal) {
+                        is NativeSignal.Chunk -> {
+                            val delta = acc.accept(signal.text)
+                            if (delta.isNotEmpty()) {
+                                if (firstTokenMs == null) {
+                                    firstTokenMs = elapsedMs(startNs)
+                                    markActive(model, backend)
+                                }
+                                emit(GenerationEvent.Token(delta))
+                            }
+                        }
+                        NativeSignal.Done, is NativeSignal.Failed, NativeSignal.StopTimedOut -> {
+                            outcome = signal
+                            break
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                // Collector cancelled: stop native work and give it a moment to acknowledge
+                // before another call can reach this conversation.
+                runCatching { conv.cancelProcess() }
+                withContext(NonCancellable) {
+                    if (withTimeoutOrNull(STOP_GRACE_MS) { nativeFinished.await() } == null) {
+                        Log.w(TAG, "Native generation did not acknowledge cancel within $STOP_GRACE_MS ms")
+                    }
+                    closeConversationLocked()
+                }
+                throw ce
+            } finally {
+                activeConversation = null
+                activeSignals = null
+            }
+
+            val totalMs = elapsedMs(startNs)
+            when (val o = outcome) {
+                NativeSignal.Done -> {
+                    val runtime = if (benchmarkEnabledForEngine) readBenchmark(conv) else null
+                    val tpu = if (backend == BackendKind.NPU) readTpuDumps(model.id) else null
+                    val stats = StatsMapper.build(backend, firstTokenMs, totalMs, acc.chunks, runtime, tpu)
+                    generationErrors.remove(backend)
+                    nativeHistory = request.priorTurns +
+                        HistoryTurn(TurnRole.USER, request.userText) +
+                        HistoryTurn(TurnRole.MODEL, acc.text)
+                    recordTelemetry(model, backend, ready, runtime, stats.runtimeDecodeTokPerSec)
+                    emit(GenerationEvent.Completed(stats))
+                }
+                is NativeSignal.Failed -> {
+                    val cancelled = o.error is java.util.concurrent.CancellationException
+                    if (stopRequested || cancelled) {
+                        // Runtime fields are not read after a cancel: they could describe a previous turn.
+                        emit(GenerationEvent.Stopped(StatsMapper.build(backend, firstTokenMs, totalMs, acc.chunks, null)))
+                    } else {
+                        Log.e(TAG, "Generation failed", o.error)
+                        generationErrors[backend] = describe(o.error)
+                        refreshStatus()
+                        closeConversationLocked()
+                        emit(GenerationEvent.Error(describe(o.error)))
+                    }
+                }
+                NativeSignal.StopTimedOut -> {
+                    // Native side never acknowledged the cancel; do not reuse this conversation.
+                    withTimeoutOrNull(STOP_GRACE_MS) { nativeFinished.await() }
+                    closeConversationLocked()
+                    emit(GenerationEvent.Stopped(StatsMapper.build(backend, firstTokenMs, totalMs, acc.chunks, null)))
+                }
+                is NativeSignal.Chunk, null -> {
+                    generationErrors[backend] = "Runtime ended the response without a completion signal."
+                    refreshStatus()
+                    closeConversationLocked()
+                    emit(GenerationEvent.Error("Runtime ended the response without a completion signal."))
+                }
+            }
+        }
+    }.flowOn(nativeDispatcher)
+
+    private fun obtainConversationLocked(eng: Engine, key: ConversationKey, prior: List<HistoryTurn>): Conversation {
+        val existing = nativeConversation
+        if (existing != null &&
+            ConversationPlanner.canReuse(conversationKey, nativeHistory, key, prior)
+        ) {
+            return existing
+        }
+        closeConversationLocked()
+        val config = ConversationConfig(
+            systemInstruction = key.systemPrompt.takeIf { it.isNotBlank() }?.let { Contents.of(it) },
+            initialMessages = prior.map { turn ->
+                when (turn.role) {
+                    TurnRole.USER -> Message.user(turn.text)
+                    TurnRole.MODEL -> Message.model(turn.text)
+                }
+            },
+            samplerConfig = SamplerConfig(
+                topK = key.params.topK,
+                topP = key.params.topP,
+                temperature = key.params.temperature,
+                seed = key.params.seed,
+            ),
+            maxOutputToken = key.params.maxOutputTokens,
+        )
+        val created = eng.createConversation(config)
+        nativeConversation = created
+        conversationKey = key
+        nativeHistory = prior
+        return created
+    }
+
+    private fun readBenchmark(conv: Conversation): RuntimeBenchmark? = try {
+        val b = conv.getBenchmarkInfo()
+        RuntimeBenchmark(
+            initTimeSec = b.initTimeInSecond,
+            timeToFirstTokenSec = b.timeToFirstTokenInSecond,
+            prefillTokens = b.lastPrefillTokenCount,
+            decodeTokens = b.lastDecodeTokenCount,
+            prefillTokensPerSec = b.lastPrefillTokensPerSecond,
+            decodeTokensPerSec = b.lastDecodeTokensPerSecond,
+            markDurationsSec = b.markDurationsInSecond,
+        )
+    } catch (t: Throwable) {
+        Log.w(TAG, "getBenchmarkInfo failed", t)
+        null
+    }
+
+    private fun recordTelemetry(
+        model: ModelEntry,
+        backend: BackendKind,
+        ready: EngineState.Ready,
+        runtime: RuntimeBenchmark?,
+        decodeTps: Double?,
+    ) {
+        if (runtime == null) return
+        if (runtime.decodeTokens > 0) {
+            telemetry.removeAll { it.modelId == model.id && it.backend == backend }
+            telemetry.add(TelemetryConfirmation(model.id, backend, runtime.decodeTokens, decodeTps))
+        }
+        val initSec = runtime.initTimeSec
+        if (ready.runtimeInitSec is Metric.Unavailable && initSec.isFinite() && initSec > 0.0) {
+            val current = _state.value
+            if (current is EngineState.Ready && current.modelId == ready.modelId && current.backend == ready.backend) {
+                _state.value = current.copy(runtimeInitSec = Metric.Measured(initSec, MetricSource.RUNTIME))
+            }
+        }
+        refreshStatus()
+    }
+
+    override fun stop() {
+        stopRequested = true
+        val conv = activeConversation ?: return
+        runCatching { conv.cancelProcess() }.onFailure { Log.w(TAG, "cancelProcess failed", it) }
+        val signals = activeSignals ?: return
+        scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            delay(STOP_GRACE_MS)
+            signals.trySend(NativeSignal.StopTimedOut)
+        }
+    }
+
+    // ------------------------------------------------------------------ Tensor TPU telemetry hooks
+
+    private data class HookFiles(val config: File, val power: File, val tileTime: File)
+
+    /**
+     * Google Tensor SDK v2.2 telemetry hooks: the dispatch library reads the textproto named by
+     * LITERT_VENDOR_HOOK_ARGS when it is loaded during Engine.initialize(). Armed only for NPU loads
+     * with Settings.tensorTelemetryHooks; unset for every other load. A failure here only disables
+     * the hooks (logged); it never changes the backend.
+     */
+    private fun configureTpuHooks(model: ModelEntry, backend: BackendKind, settings: AppSettings) {
+        hookFiles = null
+        if (backend != BackendKind.NPU || !settings.tensorTelemetryHooks) {
+            runCatching { Os.unsetenv(TpuHooks.ENV_VAR) }.onFailure { Log.w(TAG, "unsetenv failed", it) }
+            return
+        }
+        try {
+            val dir = File(context.filesDir, TpuHooks.DIR_NAME).apply { mkdirs() }
+            val files = HookFiles(
+                config = File(dir, TpuHooks.CONFIG_FILE),
+                power = File(dir, TpuHooks.POWER_FILE),
+                tileTime = File(dir, TpuHooks.TILE_TIME_FILE),
+            )
+            files.power.delete()
+            files.tileTime.delete()
+            files.config.writeText(TpuHooks.config(files.power.absolutePath, files.tileTime.absolutePath))
+            Os.setenv(TpuHooks.ENV_VAR, files.config.absolutePath, true)
+            hookFiles = files
+            Log.i(TAG, "Tensor telemetry hooks armed for ${model.id}: ${files.config.absolutePath}")
+        } catch (t: Throwable) {
+            Log.w(TAG, "Could not arm Tensor telemetry hooks", t)
+            runCatching { Os.unsetenv(TpuHooks.ENV_VAR) }
+        }
+    }
+
+    /** Reads and parses the dump files if present; records an observation only if a value parsed. */
+    private fun readTpuDumps(modelId: String): TpuHookMetrics? {
+        val files = hookFiles ?: return null
+        val metrics = try {
+            TpuHooks.parse(
+                powerDump = files.power.takeIf { it.isFile }?.readText(),
+                tileTimeDump = files.tileTime.takeIf { it.isFile }?.readText(),
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "Reading Tensor hook dumps failed", t)
+            return null
+        }
+        if (metrics.isEmpty) return metrics
+        val observation = TpuTelemetry(modelId, metrics.tileTimeUs, metrics.energyUj, System.currentTimeMillis())
+        tpuObservations.removeAll { it.modelId == modelId }
+        tpuObservations.add(observation)
+        _tpuTelemetry.value = observation
+        refreshStatus()
+        return metrics
+    }
+
+    private fun markActive(model: ModelEntry, backend: BackendKind) {
+        if (activity.none { it.modelId == model.id && it.backend == backend }) {
+            activity.add(InferenceActivity(model.id, backend))
+            refreshStatus()
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private fun refreshStatus() {
+        _backendStatus.value = BackendStatusRules.compute(
+            device = deviceProfile,
+            model = statusModel,
+            engineState = _state.value,
+            telemetry = telemetry.toList(),
+            runtimeBenchmarkEnabled = statusBenchmarkEnabled,
+            activity = activity.toList(),
+            generationErrors = generationErrors.toMap(),
+            tpuTelemetry = tpuObservations.toList(),
+        )
+    }
+
+    private sealed interface NativeSignal {
+        data class Chunk(val text: String) : NativeSignal
+        data object Done : NativeSignal
+        data class Failed(val error: Throwable) : NativeSignal
+        data object StopTimedOut : NativeSignal
+    }
+
+    private companion object {
+        const val TAG = "EdgeDeckInference"
+        const val STOP_GRACE_MS = 3_000L
+
+        fun elapsedMs(startNs: Long): Long = (SystemClock.elapsedRealtimeNanos() - startNs) / 1_000_000
+
+        fun textOf(message: Message): String =
+            message.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
+
+        fun describe(t: Throwable): String {
+            val msg = t.message?.takeIf { it.isNotBlank() }
+            val cause = t.cause?.message?.takeIf { it.isNotBlank() && it != msg }
+            return buildString {
+                append(t.javaClass.simpleName)
+                if (msg != null) append(": ").append(msg)
+                if (cause != null) append(" (cause: ").append(cause).append(')')
+            }
+        }
+    }
+}

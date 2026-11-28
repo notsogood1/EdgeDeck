@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Aapt2 Smoke</string>
+    <string name="hello">Hello from arm64 aapt2</string>
+    <color name="accent">#FF3366</color>
+</resources>

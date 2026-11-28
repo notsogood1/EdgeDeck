@@ -1,0 +1,198 @@
+package com.edgedeck.domain
+
+/**
+ * Runtime telemetry for one completed generation: BenchmarkInfo returned by LiteRT-LM on an engine
+ * initialized with [backend] for [modelId].
+ */
+data class TelemetryConfirmation(
+    val modelId: String,
+    val backend: BackendKind,
+    val decodeTokens: Int,
+    val decodeTokensPerSec: Double?,
+)
+
+/** A generation on an engine initialized with [backend] for [modelId] streamed at least one token. */
+data class InferenceActivity(val modelId: String, val backend: BackendKind)
+
+/**
+ * Pure computation of the [BackendStatus] ladder from facts only.
+ *
+ *  - available: CPU = arm64 device; GPU = libOpenCL.so found by the device probe;
+ *    NPU = Build.SOC_* indicates Google Tensor AND libLiteRtDispatch_GoogleTensor.so is in the APK's
+ *    native library dir AND vendor libedgetpu_litert.so was found (Unknown if that file could not be checked).
+ *  - supported: ModelInfo.supportedBackends(TEXT) lists the backend; for NPU the model's SoC name must
+ *    also match Build.SOC_MODEL (normalized).
+ *  - initialized: EngineState.Ready with exactly this backend (Engine.initialize() returned) or
+ *    No with the failure message.
+ *  - telemetryConfirmed: Yes only after a completed generation on an engine initialized with this
+ *    backend returned BenchmarkInfo with decode tokens > 0.
+ */
+object BackendStatusRules {
+
+    const val NO_PLACEMENT_NOTE =
+        "LiteRT-LM does not expose per-op delegate placement, so this is the strongest confirmation available: " +
+            "it shows the runtime completed a generation on the engine created for this backend, not which ops ran on which accelerator."
+
+    const val NPU_BENCHMARK_NOT_TPU_PROOF =
+        "BenchmarkInfo comes from LiteRT-LM's own timers; on its own it is not proof that the Google Tensor TPU executed the model."
+
+    /**
+     * @param activity generations that streamed >= 1 token this session.
+     * @param generationErrors last generation error per backend (cleared by the engine on a later success).
+     * @param tpuTelemetry Google Tensor TPU hook dumps observed this session (NPU only).
+     */
+    fun compute(
+        device: DeviceProfile?,
+        model: ModelEntry?,
+        engineState: EngineState,
+        telemetry: Collection<TelemetryConfirmation>,
+        runtimeBenchmarkEnabled: Boolean,
+        activity: Collection<InferenceActivity> = emptyList(),
+        generationErrors: Map<BackendKind, String> = emptyMap(),
+        tpuTelemetry: Collection<TpuTelemetry> = emptyList(),
+    ): List<BackendStatus> = BackendKind.entries.map { kind ->
+        val telemetryEvidence = telemetryConfirmed(kind, model, telemetry, runtimeBenchmarkEnabled)
+        BackendStatus(
+            kind = kind,
+            available = available(kind, device),
+            supported = supported(kind, model, device),
+            initialized = initialized(kind, model, engineState),
+            telemetryConfirmed = telemetryEvidence,
+            inferenceActive = inferenceActive(kind, model, activity),
+            physicallyVerified = physicallyVerified(kind, model, device, telemetryEvidence, tpuTelemetry),
+            error = error(kind, engineState, generationErrors),
+        )
+    }
+
+    fun error(kind: BackendKind, state: EngineState, generationErrors: Map<BackendKind, String>): String? =
+        if (state is EngineState.Failed && state.backend == kind) "Initialization failed: ${state.message}"
+        else generationErrors[kind]?.let { "Generation failed: $it" }
+
+    fun inferenceActive(kind: BackendKind, model: ModelEntry?, activity: Collection<InferenceActivity>): Evidence {
+        if (model == null) return Evidence.No("No model loaded.")
+        return if (activity.any { it.modelId == model.id && it.backend == kind }) {
+            Evidence.Yes("A generation on an engine initialized with $kind streamed tokens for this model in this session.")
+        } else {
+            Evidence.No("No generation on $kind has streamed tokens for this model in this session.")
+        }
+    }
+
+    /**
+     * Yes only on the physical target: the device SoC equals the model's NPU target SoC (normalized),
+     * telemetry is confirmed for this backend, and for NPU Google Tensor TPU hook metrics (tile time
+     * or energy) were observed for this model.
+     */
+    fun physicallyVerified(
+        kind: BackendKind,
+        model: ModelEntry?,
+        device: DeviceProfile?,
+        telemetryConfirmed: Evidence,
+        tpuTelemetry: Collection<TpuTelemetry>,
+    ): Evidence {
+        if (device == null) return Evidence.No("Device facts not read yet.")
+        if (model == null) return Evidence.No("No model loaded.")
+        val target = model.inspection?.npuSocName?.takeIf { it.isNotBlank() }
+            ?: return Evidence.No("No physical target defined: the model reports no NPU target SoC.")
+        val socText = "SOC_MODEL \"${device.socModel}\" (manufacturer \"${device.socManufacturer}\")"
+        if (!SocNames.isGoogleTensor(device.socManufacturer, device.socModel) || !SocNames.matches(target, device.socModel)) {
+            return Evidence.No("Not verified on a physical Pixel 10: the model targets \"$target\" but this device reports $socText.")
+        }
+        if (telemetryConfirmed !is Evidence.Yes) {
+            return Evidence.No("Running on the target SoC \"$target\", but runtime telemetry is not confirmed for $kind yet.")
+        }
+        if (kind != BackendKind.NPU) {
+            return Evidence.Yes("Telemetry confirmed for $kind on the physical target ($socText matches \"$target\"). $NO_PLACEMENT_NOTE")
+        }
+        val tpu = tpuTelemetry.lastOrNull { it.modelId == model.id && (it.tileTimeUs != null || it.energyUj != null) }
+            ?: return Evidence.No("Running on \"$target\" with runtime telemetry, but no Google Tensor TPU hook metrics (tile time or energy) were observed. $NPU_BENCHMARK_NOT_TPU_PROOF")
+        val parts = listOfNotNull(
+            tpu.tileTimeUs?.let { "average TPU tile time $it us" },
+            tpu.energyUj?.let { "average TPU energy $it uJ per inference" },
+        ).joinToString(", ")
+        return Evidence.Yes("On the physical target ($socText matches \"$target\"): runtime telemetry confirmed and the Google Tensor dispatch telemetry hooks reported $parts.")
+    }
+
+    fun available(kind: BackendKind, device: DeviceProfile?): Evidence {
+        if (device == null) return Evidence.Unknown("Device facts not read yet.")
+        val arm64 = "arm64-v8a" in device.supportedAbis
+        return when (kind) {
+            BackendKind.CPU ->
+                if (arm64) Evidence.Yes("CPU backend runs on any arm64-v8a device (ABIs: ${device.supportedAbis.joinToString()}).")
+                else Evidence.No("Device ABIs ${device.supportedAbis} lack arm64-v8a, the only ABI EdgeDeck ships.")
+            BackendKind.GPU -> when (device.openClLibraryPresent) {
+                true -> Evidence.Yes("libOpenCL.so found on the vendor partition (LiteRT-LM's GPU backend uses OpenCL).")
+                false -> Evidence.No("libOpenCL.so not found at the probed vendor paths.")
+                null -> Evidence.Unknown("Could not determine whether libOpenCL.so is present.")
+            }
+            BackendKind.NPU -> npuAvailable(device)
+        }
+    }
+
+    private fun npuAvailable(device: DeviceProfile): Evidence {
+        val socText = "SOC_MANUFACTURER=\"${device.socManufacturer}\", SOC_MODEL=\"${device.socModel}\""
+        val tensor = SocNames.isGoogleTensor(device.socManufacturer, device.socModel)
+        val missing = buildList {
+            if (!tensor) add("SoC is not reported as Google Tensor ($socText)")
+            if (!device.npuDispatchLibraryPresent) add("libLiteRtDispatch_GoogleTensor.so missing from the app's native library dir")
+            if (device.vendorEdgeTpuLibraryPresent == false) add("vendor libedgetpu_litert.so not found")
+        }
+        return when {
+            missing.isNotEmpty() -> Evidence.No(missing.joinToString("; ") + ".")
+            device.vendorEdgeTpuLibraryPresent == null ->
+                Evidence.Unknown("Google Tensor SoC ($socText) and dispatch library present; vendor libedgetpu_litert.so could not be checked.")
+            else -> Evidence.Yes("Google Tensor SoC ($socText), dispatch library in APK, vendor libedgetpu_litert.so present.")
+        }
+    }
+
+    fun supported(kind: BackendKind, model: ModelEntry?, device: DeviceProfile?): Evidence {
+        if (model == null) return Evidence.Unknown("No model loaded.")
+        val inspection = model.inspection
+            ?: return Evidence.Unknown("Model not inspected: ${model.inspectionError ?: "no ModelInfo data"}.")
+        if (kind !in inspection.supportedBackends) {
+            return Evidence.No("ModelInfo.supportedBackends(TEXT) = ${inspection.supportedBackends}; $kind not listed.")
+        }
+        if (kind != BackendKind.NPU) return Evidence.Yes("ModelInfo.supportedBackends(TEXT) lists $kind.")
+        val soc = inspection.npuSocName
+        return when {
+            soc.isNullOrBlank() -> Evidence.Unknown("Model lists NPU but reports no target SoC name.")
+            device == null -> Evidence.Unknown("Model compiled for \"$soc\"; device SoC not read yet.")
+            SocNames.matches(soc, device.socModel) ->
+                Evidence.Yes("Model lists NPU, compiled for \"$soc\"; device SOC_MODEL is \"${device.socModel}\".")
+            else -> Evidence.No("Model compiled for \"$soc\" but device SOC_MODEL is \"${device.socModel}\".")
+        }
+    }
+
+    fun initialized(kind: BackendKind, model: ModelEntry?, state: EngineState): Evidence = when (state) {
+        is EngineState.Ready ->
+            if (state.backend == kind && (model == null || model.id == state.modelId)) {
+                Evidence.Yes("Engine.initialize() returned with Backend.$kind requested (wall ${state.loadWallMs} ms).")
+            } else {
+                Evidence.No("Engine is initialized with ${state.backend}, not $kind.")
+            }
+        is EngineState.Failed ->
+            if (state.backend == kind) Evidence.No("Initialization with $kind failed: ${state.message}")
+            else Evidence.No("Not initialized with $kind (last attempt used ${state.backend} and failed).")
+        is EngineState.Loading ->
+            if (state.backend == kind) Evidence.Unknown("Initializing with $kind…")
+            else Evidence.No("Engine is initializing with ${state.backend}, not $kind.")
+        EngineState.Idle -> Evidence.No("No engine loaded.")
+    }
+
+    fun telemetryConfirmed(
+        kind: BackendKind,
+        model: ModelEntry?,
+        telemetry: Collection<TelemetryConfirmation>,
+        runtimeBenchmarkEnabled: Boolean,
+    ): Evidence {
+        val hit = model?.let { m -> telemetry.lastOrNull { it.modelId == m.id && it.backend == kind && it.decodeTokens > 0 } }
+        if (hit != null) {
+            val rate = hit.decodeTokensPerSec?.let { String.format(java.util.Locale.ROOT, " at %.2f tok/s", it) } ?: ""
+            val npuNote = if (kind == BackendKind.NPU) " $NPU_BENCHMARK_NOT_TPU_PROOF" else ""
+            return Evidence.Yes("Runtime BenchmarkInfo reported ${hit.decodeTokens} decode tokens$rate on an engine initialized with $kind. $NO_PLACEMENT_NOTE$npuNote")
+        }
+        if (!runtimeBenchmarkEnabled) {
+            return Evidence.Unknown("Runtime benchmark is disabled in Settings, so LiteRT-LM returns no telemetry. $NO_PLACEMENT_NOTE")
+        }
+        return Evidence.No("No completed generation on $kind has returned runtime BenchmarkInfo yet. $NO_PLACEMENT_NOTE")
+    }
+}

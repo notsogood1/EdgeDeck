@@ -1,0 +1,91 @@
+package com.edgedeck.domain
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+
+/** Engine lifecycle as observed by the app. */
+sealed interface EngineState {
+    data object Idle : EngineState
+    data class Loading(val modelId: String, val backend: BackendKind) : EngineState
+    data class Ready(
+        val modelId: String,
+        val backend: BackendKind,
+        val loadWallMs: Long,
+        /** BenchmarkInfo.initTimeInSecond if the runtime reported it. */
+        val runtimeInitSec: Metric<Double>,
+    ) : EngineState
+    /** Initialization with [backend] failed. No other backend is tried automatically. */
+    data class Failed(val modelId: String, val backend: BackendKind, val message: String) : EngineState
+}
+
+/** Streaming events from one generation. */
+sealed interface GenerationEvent {
+    /** Incremental text chunk as delivered by the runtime. */
+    data class Token(val text: String) : GenerationEvent
+    data class Completed(val stats: GenerationStats) : GenerationEvent
+    data class Stopped(val stats: GenerationStats) : GenerationEvent
+    data class Error(val message: String) : GenerationEvent
+}
+
+/**
+ * Wraps LiteRT-LM. One engine (one loaded model) at a time; one native Conversation per chat.
+ * Implementations MUST NOT fall back to another backend when the requested one fails.
+ */
+interface InferenceEngine {
+    val state: StateFlow<EngineState>
+    /** Status of each backend for the currently selected model and device. */
+    val backendStatus: StateFlow<List<BackendStatus>>
+
+    suspend fun load(model: ModelEntry, backend: BackendKind, settings: AppSettings): EngineState
+    suspend fun unload()
+
+    /**
+     * Streams a reply for [conversation] (whose last message is the new USER message).
+     * The engine (re)builds the native conversation from history when the chat id or params change.
+     * Cancelling the collecting coroutine, or calling [stop], stops native generation.
+     */
+    fun generate(conversation: Conversation): Flow<GenerationEvent>
+    fun stop()
+
+    /**
+     * Latest Google Tensor TPU hook metrics (NPU + Settings.tensorTelemetryHooks), null if none were
+     * produced. Default: never any (engines without hook support).
+     */
+    val tpuTelemetry: StateFlow<TpuTelemetry?>
+        get() = NoTpuTelemetry
+}
+
+/** Metrics parsed from the Google Tensor dispatch telemetry-hook dumps (LITERT_VENDOR_HOOK_ARGS). */
+data class TpuTelemetry(
+    val modelId: String,
+    /** "Average TPU tile time (us)" from the tile-time dump; null if absent/unparseable. */
+    val tileTimeUs: Double?,
+    /** "Average TPU Energy consumed per inference(uJ)" from the power dump; null if absent/unparseable. */
+    val energyUj: Double?,
+    val observedAtEpochMs: Long,
+)
+
+private val NoTpuTelemetry: StateFlow<TpuTelemetry?> = kotlinx.coroutines.flow.MutableStateFlow<TpuTelemetry?>(null)
+
+/** Inspects .litertlm files with LiteRT-LM's ModelInfo (no engine load). */
+interface ModelInspector {
+    suspend fun inspect(filePath: String): Result<ModelInspection>
+}
+
+/** Device facts and live telemetry from Android APIs. */
+interface DeviceProbe {
+    fun profile(): DeviceProfile
+    fun snapshot(): DeviceSnapshot
+}
+
+data class DeviceSnapshot(
+    val appPssKb: Metric<Long>,
+    val nativeHeapAllocatedBytes: Metric<Long>,
+    val availRamBytes: Metric<Long>,
+    val lowMemory: Metric<Boolean>,
+    /** PowerManager.currentThermalStatus name (NONE, LIGHT, ...). */
+    val thermalStatus: Metric<String>,
+    /** PowerManager.getThermalHeadroom(10); NaN => Unavailable. */
+    val thermalHeadroom: Metric<Float>,
+    val batteryTempC: Metric<Float>,
+)

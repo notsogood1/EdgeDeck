@@ -1,0 +1,317 @@
+package com.edgedeck.app.feature.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.edgedeck.app.ui.components.EdgeDeckTopBar
+import com.edgedeck.app.ui.components.InfoRow
+import com.edgedeck.app.ui.components.MonoSegmentedControl
+import com.edgedeck.app.ui.components.OptionDropdown
+import com.edgedeck.app.ui.components.SectionCard
+import com.edgedeck.app.ui.theme.Carbon
+import com.edgedeck.domain.AppSettings
+import com.edgedeck.domain.BackendKind
+import com.edgedeck.domain.GenerationParams
+import java.util.Locale
+import org.koin.compose.viewmodel.koinViewModel
+
+private const val NEXT_LOAD = "Applies on next model load."
+private const val NEW_CHATS = "Applies to new conversations."
+
+@Composable
+fun SettingsScreen(viewModel: SettingsViewModel = koinViewModel()) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    Column(modifier = Modifier.fillMaxSize()) {
+        EdgeDeckTopBar(title = "Settings")
+        val current = settings
+        if (current == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Carbon.LightGray)
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                EngineSection(current, viewModel::update)
+                GenerationSection(current.defaultParams) { transform ->
+                    viewModel.update { it.copy(defaultParams = transform(it.defaultParams)) }
+                }
+                SystemPromptSection(current.defaultSystemPrompt) { prompt ->
+                    viewModel.update { it.copy(defaultSystemPrompt = prompt) }
+                }
+                AboutSection()
+            }
+        }
+    }
+}
+
+@Composable
+private fun Setting(
+    title: String,
+    explanation: String,
+    note: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = Carbon.White)
+                Text(explanation, style = MaterialTheme.typography.bodySmall, color = Carbon.LightGray)
+                if (note != null) {
+                    Text(note, style = MaterialTheme.typography.bodySmall, color = Carbon.Gray)
+                }
+            }
+            trailing?.invoke()
+        }
+        content?.invoke(this)
+    }
+}
+
+@Composable
+private fun EngineSection(s: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit) {
+    SectionCard(title = "Engine") {
+        Setting(
+            title = "Preferred backend",
+            explanation = "EngineConfig.backend: Backend.CPU / GPU / NPU (Tensor TPU). Used when a load does not name one. " +
+                "No automatic fallback.",
+            note = NEXT_LOAD,
+        ) {
+            MonoSegmentedControl(
+                options = BackendKind.entries,
+                selected = s.preferredBackend,
+                onSelect = { b -> update { it.copy(preferredBackend = b) } },
+                label = { it.name },
+            )
+        }
+        HorizontalDivider(color = Carbon.Steel)
+        Setting(
+            title = "CPU threads",
+            explanation = "Backend.CPU(numOfThreads). Auto leaves it to the runtime. Only affects the CPU backend.",
+            note = NEXT_LOAD,
+            trailing = {
+                OptionDropdown(
+                    options = CpuThreadOptions,
+                    selected = s.cpuThreads,
+                    onSelect = { v -> update { it.copy(cpuThreads = v) } },
+                    label = ::threadsLabel,
+                )
+            },
+        )
+        HorizontalDivider(color = Carbon.Steel)
+        Setting(
+            title = "Context window",
+            explanation = "EngineConfig.maxNumTokens: total tokens (prompt + output) the engine allocates for.",
+            note = NEXT_LOAD,
+            trailing = {
+                OptionDropdown(
+                    options = MaxNumTokenOptions,
+                    selected = s.maxNumTokens,
+                    onSelect = { v -> update { it.copy(maxNumTokens = v) } },
+                    label = ::maxTokensLabel,
+                )
+            },
+        )
+        HorizontalDivider(color = Carbon.Steel)
+        Setting(
+            title = "Runtime cache directory",
+            explanation = "EngineConfig.cacheDir: lets LiteRT-LM cache compiled artifacts in app storage to speed up reloads.",
+            note = NEXT_LOAD,
+            trailing = {
+                Switch(
+                    checked = s.useRuntimeCacheDir,
+                    onCheckedChange = { v -> update { it.copy(useRuntimeCacheDir = v) } },
+                )
+            },
+        )
+        HorizontalDivider(color = Carbon.Steel)
+        Setting(
+            title = "Runtime benchmark telemetry",
+            explanation = "ExperimentalFlags.enableBenchmark. Required for runtime TTFT, token counts and tok/s " +
+                "(BenchmarkInfo) and for telemetry-confirmed backend status. Off: those show as Unavailable.",
+            note = NEXT_LOAD,
+            trailing = {
+                Switch(
+                    checked = s.runtimeBenchmarkEnabled,
+                    onCheckedChange = { v -> update { it.copy(runtimeBenchmarkEnabled = v) } },
+                )
+            },
+        )
+        HorizontalDivider(color = Carbon.Steel)
+        Setting(
+            title = "Tensor TPU telemetry hooks",
+            explanation = "Sets LITERT_VENDOR_HOOK_ARGS before an NPU engine loads so the Google Tensor dispatch " +
+                "library dumps TPU tile execution time and power (Tensor SDK v2.2). Documented by Google for CLI " +
+                "tools; unverified in-app until tested on a Pixel 10. Only affects the TPU / NPU backend.",
+            note = NEXT_LOAD,
+            trailing = {
+                Switch(
+                    checked = s.tensorTelemetryHooks,
+                    onCheckedChange = { v -> update { it.copy(tensorTelemetryHooks = v) } },
+                )
+            },
+        )
+        HorizontalDivider(color = Carbon.Steel)
+        Setting(
+            title = "Native log severity",
+            explanation = "Engine.setNativeMinLogSeverity(LogSeverity): minimum level the native runtime writes to logcat.",
+            note = NEXT_LOAD,
+            trailing = {
+                OptionDropdown(
+                    options = NativeLogSeverities,
+                    selected = s.nativeLogSeverity,
+                    onSelect = { v -> update { it.copy(nativeLogSeverity = v) } },
+                    label = ::severityLabel,
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun GenerationSection(p: GenerationParams, update: ((GenerationParams) -> GenerationParams) -> Unit) {
+    SectionCard(title = "Default generation") {
+        Text(NEW_CHATS, style = MaterialTheme.typography.bodySmall, color = Carbon.Gray)
+        Setting(
+            title = "Temperature  ${fmt(p.temperature)}",
+            explanation = "SamplerConfig.temperature (0 to 2). Higher is more random.",
+        ) {
+            CommitSlider(p.temperature.toFloat(), 0f..2f) { v -> update { it.copy(temperature = round2(v)) } }
+        }
+        HorizontalDivider(color = Carbon.Steel)
+        Setting(
+            title = "Top-p  ${fmt(p.topP)}",
+            explanation = "SamplerConfig.topP (0 to 1). Samples from the smallest token set whose probability reaches p.",
+        ) {
+            CommitSlider(p.topP.toFloat(), 0f..1f) { v -> update { it.copy(topP = round2(v)) } }
+        }
+        HorizontalDivider(color = Carbon.Steel)
+        Setting(
+            title = "Top-k",
+            explanation = "SamplerConfig.topK (1 to 1000). Samples among the k most likely tokens.",
+            trailing = {
+                IntField(p.topK) { v -> update { it.copy(topK = v) } }
+            },
+        )
+        HorizontalDivider(color = Carbon.Steel)
+        Setting(
+            title = "Seed",
+            explanation = "SamplerConfig.seed. The same seed and inputs reproduce the same sampling.",
+            trailing = {
+                IntField(p.seed) { v -> update { it.copy(seed = v) } }
+            },
+        )
+        HorizontalDivider(color = Carbon.Steel)
+        Setting(
+            title = "Max output tokens",
+            explanation = "ConversationConfig.maxOutputToken: cap on tokens generated per reply.",
+            trailing = {
+                OptionDropdown(
+                    options = MaxOutputTokenOptions,
+                    selected = p.maxOutputTokens,
+                    onSelect = { v -> update { it.copy(maxOutputTokens = v) } },
+                    label = ::maxOutputLabel,
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun SystemPromptSection(saved: String, onSave: (String) -> Unit) {
+    SectionCard(title = "Default system prompt") {
+        Text(
+            "ConversationConfig.systemInstruction for new conversations. Leave empty for none. $NEW_CHATS",
+            style = MaterialTheme.typography.bodySmall,
+            color = Carbon.LightGray,
+        )
+        var text by remember(saved) { mutableStateOf(saved) }
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 3,
+            placeholder = { Text("No system prompt", color = Carbon.Gray) },
+        )
+        OutlinedButton(onClick = { onSave(text) }, enabled = text != saved) { Text("Save") }
+    }
+}
+
+@Composable
+private fun AboutSection() {
+    SectionCard(title = "About") {
+        InfoRow("LiteRT-LM", "0.20.0")
+        InfoRow("LiteRT", "2.4.0")
+        InfoRow("Google Tensor dispatch", "2.4.0")
+        InfoRow("Tensor SDK", "v2.2")
+        Text(
+            "No network permission, no telemetry. Models, chats and measurements stay on this device.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Carbon.LightGray,
+        )
+    }
+}
+
+/** Slider that writes only when the drag ends, so DataStore is not hit on every frame. */
+@Composable
+private fun CommitSlider(value: Float, range: ClosedFloatingPointRange<Float>, onCommit: (Float) -> Unit) {
+    var local by remember(value) { mutableFloatStateOf(value) }
+    Slider(
+        value = local,
+        onValueChange = { local = it },
+        onValueChangeFinished = { onCommit(local) },
+        valueRange = range,
+    )
+}
+
+/** Whole-number field; commits only valid input, keeps the previous value otherwise. */
+@Composable
+private fun IntField(value: Int, onCommit: (Int) -> Unit) {
+    var text by remember(value) { mutableStateOf(value.toString()) }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { new ->
+            text = new
+            parseIntField(new)?.let { if (it != value) onCommit(it) }
+        },
+        singleLine = true,
+        isError = parseIntField(text) == null,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.width(112.dp),
+    )
+}
+
+private fun fmt(v: Double): String = String.format(Locale.ROOT, "%.2f", v)
+private fun round2(v: Float): Double = Math.round(v * 100.0) / 100.0
