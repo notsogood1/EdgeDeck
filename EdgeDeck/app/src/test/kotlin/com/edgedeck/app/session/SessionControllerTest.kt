@@ -9,6 +9,9 @@ import com.edgedeck.app.model
 import com.edgedeck.domain.AppSettings
 import com.edgedeck.domain.BackendKind
 import com.edgedeck.domain.EngineState
+import com.edgedeck.domain.GenerationParams
+import com.edgedeck.domain.InMemoryModelSettingsRepository
+import com.edgedeck.domain.ModelSettings
 import com.edgedeck.domain.Metric
 import com.edgedeck.domain.MetricSource
 import com.edgedeck.domain.PerformanceRecord
@@ -28,12 +31,14 @@ class SessionControllerTest {
     private val settings = FakeSettings(AppSettings(preferredBackend = BackendKind.GPU))
     private val session = FakeSession()
     private val perfLog = FakePerfLog()
+    private val modelSettings = InMemoryModelSettingsRepository()
 
     private fun TestScope.controller() = SessionController(
         engine, library, settings, session, perfLog,
         scope = backgroundScope,
         clock = { 42L },
         newId = { "id-1" },
+        modelSettings = modelSettings,
     )
 
     @Test fun nullBackendUsesPreferredFromSettings() = runTest {
@@ -106,5 +111,62 @@ class SessionControllerTest {
         c.loadModel("a")
         library.delete("a")
         assertNull(c.activeModel.first())
+    }
+
+    // ---- per-model settings ----
+
+    @Test fun successfulExplicitLoadRemembersBackend() = runTest {
+        controller().loadModel("a", BackendKind.NPU)
+        assertEquals(BackendKind.NPU, modelSettings.observe("a").first()?.backend)
+        assertNull(modelSettings.observe("b").first())
+    }
+
+    @Test fun failedExplicitLoadIsNotRememberedAndNotRetried() = runTest {
+        modelSettings.update("a") { it.copy(backend = BackendKind.GPU) }
+        engine.result = { m, b -> EngineState.Failed(m.id, b, "dispatch init failed") }
+        val state = controller().loadModel("a", BackendKind.NPU)
+
+        assertTrue(state is EngineState.Failed)
+        assertEquals(listOf("a" to BackendKind.NPU), engine.loads)
+        assertEquals(BackendKind.GPU, modelSettings.observe("a").first()?.backend)
+    }
+
+    @Test fun engineExceptionIsNotRemembered() = runTest {
+        engine.result = { _, _ -> throw IllegalStateException("boom") }
+        controller().loadModel("a", BackendKind.GPU)
+        assertNull(modelSettings.observe("a").first())
+        assertEquals(1, engine.loads.size)
+    }
+
+    @Test fun nullBackendUsesRememberedBackendBeforeGlobal() = runTest {
+        modelSettings.update("a") { it.copy(backend = BackendKind.NPU) }
+        val c = controller()
+        c.loadModel("a")
+        c.loadModel("b")
+        assertEquals(listOf("a" to BackendKind.NPU, "b" to BackendKind.GPU), engine.loads)
+    }
+
+    @Test fun implicitLoadDoesNotWriteARememberedBackend() = runTest {
+        controller().loadModel("a")
+        assertNull(modelSettings.observe("a").first())
+    }
+
+    @Test fun rememberedBackendFailureFallsBackToNothing() = runTest {
+        modelSettings.update("a") { it.copy(backend = BackendKind.NPU) }
+        engine.result = { m, b -> EngineState.Failed(m.id, b, "no NPU") }
+        val state = controller().loadModel("a")
+        assertEquals(EngineState.Failed("a", BackendKind.NPU, "no NPU"), state)
+        assertEquals(listOf("a" to BackendKind.NPU), engine.loads)
+    }
+
+    @Test fun engineGetsEffectiveSettings() = runTest {
+        val params = GenerationParams(temperature = 0.1)
+        modelSettings.update("a") { ModelSettings("a", cpuThreads = 2, maxNumTokens = 1024, params = params) }
+        controller().loadModel("a", BackendKind.CPU)
+        val sent = engine.lastSettings!!
+        assertEquals(2, sent.cpuThreads)
+        assertEquals(1024, sent.maxNumTokens)
+        assertEquals(params, sent.defaultParams)
+        assertEquals(settings.settings.value.runtimeBenchmarkEnabled, sent.runtimeBenchmarkEnabled)
     }
 }

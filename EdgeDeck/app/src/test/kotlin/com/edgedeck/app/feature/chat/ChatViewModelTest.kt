@@ -1,9 +1,11 @@
 package com.edgedeck.app.feature.chat
 
+import com.edgedeck.app.feature.TestChecker
 import com.edgedeck.app.feature.TestConversations
 import com.edgedeck.app.feature.TestEngine
 import com.edgedeck.app.feature.TestLibrary
 import com.edgedeck.app.feature.TestPerfLog
+import com.edgedeck.app.feature.TestProbe
 import com.edgedeck.app.feature.TestSessionState
 import com.edgedeck.app.feature.TestSettings
 import com.edgedeck.app.feature.testEntry
@@ -14,6 +16,7 @@ import com.edgedeck.domain.Conversation
 import com.edgedeck.domain.EngineState
 import com.edgedeck.domain.GenerationEvent
 import com.edgedeck.domain.GenerationStats
+import com.edgedeck.domain.InMemoryModelSettingsRepository
 import com.edgedeck.domain.Metric
 import com.edgedeck.domain.PerformanceRecord
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +61,10 @@ class ChatViewModelTest {
         val library = TestLibrary(listOf(testEntry("m1", "Gemma Test")))
         val settings = TestSettings()
         val session = SessionController(engine, library, settings, TestSessionState(), perfLog)
-        vm = ChatViewModel(conversations, library, settings, perfLog, engine, session)
+        vm = ChatViewModel(
+            conversations, library, settings, perfLog, engine, session,
+            InMemoryModelSettingsRepository(), TestChecker(), TestProbe(),
+        )
         var t = 1_000L
         vm.clock = { t++ }
         var n = 0

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -9,15 +11,40 @@ android {
         applicationId = "com.edgedeck.app"
         minSdk = 31            // LiteRT NPU requires API 31+
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+        // GitHub repository checked for in-app updates (user-initiated).
+        buildConfigField("String", "UPDATE_REPO", "\"notsogood1/EdgeDeck\"")
         ndk { abiFilters += "arm64-v8a" }   // Pixel 10 / Tensor G5; NPU is arm64-only
+    }
+    // Release signing key is kept OUT of git. Gradle reads the path of a properties file
+    // (storeFile, storePassword, keyAlias, keyPassword) from the machine-local Gradle property
+    // `edgedeck.signing.properties` (e.g. in ~/.gradle/gradle.properties).
+    val signingProps = (findProperty("edgedeck.signing.properties") as String?)
+        ?.let { file(it) }?.takeIf { it.isFile }
+        ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
+    signingConfigs {
+        if (signingProps != null) {
+            create("release") {
+                storeFile = file(signingProps.getProperty("storeFile"))
+                storePassword = signingProps.getProperty("storePassword")
+                keyAlias = signingProps.getProperty("keyAlias")
+                keyPassword = signingProps.getProperty("keyPassword")
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
+        release {
+            isMinifyEnabled = false   // LiteRT/LiteRT-LM use JNI + reflection; keep classes intact
+            isDebuggable = false
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     packaging {
         // Extract native libs to nativeLibraryDir so LiteRT can dlopen the
         // Google Tensor dispatch library from a real filesystem path.

@@ -26,25 +26,19 @@ class BackendStatusTextTest {
         assertEquals("TPU / NPU (Tensor): Supported", backendStateLine(status()))
     }
 
-    @Test fun sixEvidenceRowsInLadderOrder() {
+    @Test fun fiveEvidenceRowsInLadderOrder() {
         val rows = backendEvidenceRows(status(initialized = yes))
         assertEquals(
-            listOf("Available", "Supported by model", "Initialized", "Inference active", "Telemetry confirmed", "Physically verified"),
+            listOf("Available", "Supported by model", "Initialized", "Inference active", "Telemetry confirmed"),
             rows.map { it.first },
         )
         assertEquals(BackendState.INITIALIZED, status(initialized = yes).state)
     }
 
-    @Test fun physicalVerificationReadsNotVerifiedUntilYes() {
-        val default = backendEvidenceRows(status()).last().second
-        assertTrue(default is Evidence.No)
-        assertEquals("$NOT_PHYSICALLY_VERIFIED.", default.detail)
-        val unknown = physicalVerificationEvidence(Evidence.Unknown("TPU hook metrics missing"))
-        assertTrue(unknown is Evidence.No)
-        assertTrue(unknown.detail.startsWith(NOT_PHYSICALLY_VERIFIED))
-        assertTrue(unknown.detail.contains("TPU hook metrics missing"))
-        val verified = Evidence.Yes("Tensor G5 + hook metrics")
-        assertEquals(verified, physicalVerificationEvidence(verified))
+    @Test fun telemetryConfirmedIsTheTopLevel() {
+        val confirmed = BackendStatus(BackendKind.NPU, yes, yes, yes, yes, inferenceActive = yes)
+        assertEquals(BackendState.TELEMETRY_CONFIRMED, confirmed.state)
+        assertEquals(5, backendEvidenceRows(confirmed).count { it.second is Evidence.Yes })
     }
 
     @Test fun errorTextOnlyInErrorState() {

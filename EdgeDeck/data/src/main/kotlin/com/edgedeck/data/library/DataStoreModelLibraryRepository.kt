@@ -28,6 +28,8 @@ class DataStoreModelLibraryRepository(
     private val session: SessionStateRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val files: ModelFileStore? = null,
+    /** Partial files [recover] must keep (e.g. resumable downloads that are still tracked). */
+    private val keepPartial: suspend (File) -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ModelLibraryRepository {
 
@@ -35,14 +37,15 @@ class DataStoreModelLibraryRepository(
     data class RecoveryReport(val removedPartials: Int, val adoptedOrphans: Int, val removedDuplicates: Int)
 
     /**
-     * Startup recovery: deletes partial imports left by a killed process, and re-registers model
+     * Startup recovery: deletes partial imports left by a killed process (except those
+     * [keepPartial] claims, such as tracked resumable downloads), and re-registers model
      * files that exist in app storage but have no metadata (e.g. after a corrupt metadata store was
      * reset). Orphans whose SHA-256 matches an existing entry are deleted as duplicates.
      */
     suspend fun recover(): RecoveryReport = withContext(ioDispatcher) {
         val store = files ?: return@withContext RecoveryReport(0, 0, 0)
         var partials = 0
-        store.partialFiles().forEach { if (it.delete()) partials++ }
+        store.partialFiles().forEach { if (!keepPartial(it) && it.delete()) partials++ }
         val known = this@DataStoreModelLibraryRepository.store.data.first().models
         val knownPaths = known.map { File(it.filePath).absolutePath }.toSet()
         val knownHashes = known.map { it.sha256 }.toMutableSet()
@@ -56,7 +59,7 @@ class DataStoreModelLibraryRepository(
                 continue
             }
             val inspection = try {
-                inspector.inspect(file.absolutePath)
+                inspector.inspect(file.absolutePath, file.name)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -99,6 +102,13 @@ class DataStoreModelLibraryRepository(
 
     override fun import(uri: String): Flow<ImportState> = importer.import(uri)
 
+    override fun importDownloaded(
+        filePath: String,
+        displayName: String,
+        sourceName: String,
+        expectedSha256: String?,
+    ): Flow<ImportState> = importer.importLocalFile(File(filePath), displayName, sourceName, expectedSha256)
+
     override suspend fun rename(id: String, displayName: String) {
         val name = displayName.trim()
         if (name.isEmpty()) return
@@ -120,7 +130,7 @@ class DataStoreModelLibraryRepository(
         val file = File(entry.filePath)
         val result = if (withContext(ioDispatcher) { file.isFile }) {
             try {
-                inspector.inspect(file.absolutePath)
+                inspector.inspect(file.absolutePath, entry.sourceName)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

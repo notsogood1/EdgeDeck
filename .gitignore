@@ -21,6 +21,8 @@ keystore.properties
 
 # --- Model files and inspection workspace (not redistributed in git; see docs/MODEL_IMPORT.md) ---
 *.litertlm
+# tiny generated test fixture (tools/make_stamp_fixture.py), required by LiteRtLmBundleReaderTest
+!EdgeDeck/inference/src/test/resources/fixtures/*.litertlm
 *.task
 inspect/
 
@@ -38,3 +40,4 @@ toolchain/aapt2-build/*.log
 
 # build logs in the project dir
 EdgeDeck/build-apk*.log
+EdgeDeck/*.log

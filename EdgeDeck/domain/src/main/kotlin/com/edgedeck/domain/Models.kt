@@ -38,7 +38,19 @@ data class ModelInspection(
     val defaultTemperature: Float?,
     val defaultTopK: Int?,
     val defaultTopP: Float?,
+    /**
+     * Where [npuSocName]/[npuBrand] came from: LiteRT-LM ModelInfo, the bundle's LiteRT build stamp
+     * (TFLite metadata `LiteRtStamp`), or the file name as a marked fallback. Null = no SoC known.
+     */
+    val npuSocSource: NpuSocSource? = null,
 )
+
+@Serializable
+enum class NpuSocSource(val label: String) {
+    MODEL_INFO("LiteRT-LM ModelInfo"),
+    LITERT_BUILD_STAMP("Bundle build stamp (TFLite metadata LiteRtStamp)"),
+    FILE_NAME_FALLBACK("File name (fallback — not read from the model)"),
+}
 
 /** Facts about the phone that matter for compatibility. */
 data class DeviceProfile(

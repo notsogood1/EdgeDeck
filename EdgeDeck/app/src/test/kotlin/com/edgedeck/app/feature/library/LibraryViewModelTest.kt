@@ -13,6 +13,7 @@ import com.edgedeck.app.session.SessionController
 import com.edgedeck.domain.BackendKind
 import com.edgedeck.domain.CompatibilityReport
 import com.edgedeck.domain.ImportState
+import com.edgedeck.domain.InMemoryModelSettingsRepository
 import com.edgedeck.domain.Verdict
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +46,7 @@ class LibraryViewModelTest {
         val settings = TestSettings()
         val perf = TestPerfLog()
         val session = SessionController(engine, library, settings, TestSessionState(), perf)
-        vm = LibraryViewModel(library, TestConversations(), settings, TestChecker(), TestProbe(), session)
+        vm = LibraryViewModel(library, TestConversations(), settings, TestChecker(), TestProbe(), session, InMemoryModelSettingsRepository())
     }
 
     @After fun tearDown() {

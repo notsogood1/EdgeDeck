@@ -1,23 +1,34 @@
-# EdgeDeck inference (`:inference`)
+# Inference
 
-EdgeDeck runs LLM chat on the device with Google AI Edge **LiteRT-LM 0.20.0**
-(`com.google.ai.edge.litertlm:litertlm-android:0.20.0`). It also bundles:
-- **LiteRT 2.4.0**: `com.google.ai.edge.litert:litert` and `litert-gpu`.
-- **Tensor NPU dispatch 2.4.0**: `com.google.ai.edge.litert:litert-npu-runtime-google-tensor:2.4.0`.
-- The NPU path follows **Google Tensor SDK v2.2**.
+[← Back to README](../README.md)
 
-There is no other inference path: no network, no fallback engine, no sample output.
+How the `:inference` module runs LLM chat on the device with Google AI Edge LiteRT-LM: engine use, the
+no-fallback rule, the backend ladder, Tensor TPU telemetry hooks and metric sources.
 
-> **APP TELEMETRY: UNVERIFIED until the Pixel 10 test.** None of the telemetry described here
+| Component | Artifact | Version |
+| :--- | :--- | :--- |
+| LiteRT-LM | `com.google.ai.edge.litertlm:litertlm-android` | **0.20.0** |
+| LiteRT | `com.google.ai.edge.litert:litert`, `litert-gpu` | **2.4.0** |
+| Google Tensor dispatch | `com.google.ai.edge.litert:litert-npu-runtime-google-tensor` | **2.4.0** |
+| Google Tensor SDK (NPU path reference) | — | v2.2 |
+
+There is no other inference path: no cloud, no fallback engine, no sample output. (v0.2.0's network use is limited
+to user-initiated Hugging Face and GitHub actions and never touches inference.)
+
+> [!IMPORTANT]
+> **App telemetry: unverified until the Pixel 10 test.** None of the telemetry described here
 > (BenchmarkInfo, mark durations, TPU hook dumps) has been observed on a device yet.
 
-Every LiteRT-LM call below was checked with `javap` (signatures, Kotlin metadata and bytecode) against
-the classes in the 0.20.0 AAR. The 0.18.1 → 0.20.0 change is backward compatible for every call EdgeDeck makes. I did **not** run anything on a device.
+Every LiteRT-LM call below was checked with `javap` (signatures, Kotlin metadata and bytecode) against the classes
+in the 0.20.0 AAR. The 0.18.1 → 0.20.0 change is backward compatible for every call EdgeDeck makes. Nothing was run
+on a device.
+
+---
 
 ## Components
 
 | Interface (`:domain`) | Implementation | Notes |
-|---|---|---|
+| :--- | :--- | :--- |
 | `InferenceEngine` | `com.edgedeck.inference.LiteRtInferenceEngine` | One `Engine` at a time and one native `Conversation` per chat. |
 | `ModelInspector` | `com.edgedeck.inference.LiteRtModelInspector` | Uses `ModelInfo.from(path)` (closed with `use`) on `Dispatchers.IO`. Does not load an engine. |
 | `DeviceProbe` | `com.edgedeck.inference.AndroidDeviceProbe` | Reads Android `Build`, `ActivityManager`, `Debug`, `PowerManager` and the battery broadcast. |
@@ -28,6 +39,8 @@ Koin: `com.edgedeck.inference.di.inferenceModule` binds all four as `single`. It
 Pure logic that is unit-tested without the native library:
 - `:domain`: `BackendStatusRules`, `DefaultCompatibilityChecker`, `VersionCompare`, `SocNames`
 - `:inference`: `GenerationLogic.kt`, which holds `ChatHistoryMapper`, `ConversationPlanner`, `ChunkAccumulator`, `StatsMapper` and `LogSeverityNames`
+
+---
 
 ## Engine use
 
@@ -67,7 +80,7 @@ Pure logic that is unit-tested without the native library:
 ### Backend selection and the no-fallback rule
 The engine is initialized with **exactly** the backend the caller asks for. When that fails, the
 result is `EngineState.Failed`. **No other backend is ever tried automatically**: not NPU→GPU, not
-GPU→CPU. To switch, the user has to pick another backend explicitly. Status reporting follows the
+GPU→CPU. To switch, the user has to pick another backend explicitly. In v0.2.0 the backend remembered for a model (used by the Chat quick model switcher) is still an explicit choice: it is the only backend tried for that load. Status reporting follows the
 same rule, so a backend is never shown as "initialized" unless `initialize()` returned for it.
 
 ### `generate(conversation)`
@@ -108,30 +121,43 @@ same rule, so a backend is never shown as "initialized" unless `initialize()` re
   - **Collector cancelled.** `cancelProcess()` is called, then the engine waits up to 3 s for native
     acknowledgement before the conversation is closed.
 
+---
+
 ## Backend status ladder (`BackendStatusRules`)
 
-`BackendStatus.state` reports the highest level reached, in this order:
+`BackendStatus.state` reports the highest level reached. v0.2.0 removes the former *Physically verified* level:
 
-**UNAVAILABLE → AVAILABLE → SUPPORTED → INITIALIZED → INFERENCE_ACTIVE → TELEMETRY_CONFIRMED → PHYSICALLY_VERIFIED**
+**UNAVAILABLE → AVAILABLE → SUPPORTED → INITIALIZED → INFERENCE_ACTIVE → TELEMETRY_CONFIRMED**
 
 **ERROR** overrides all of them whenever `error != null`.
 
 | Level | Yes | No | Unknown |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | **available** | **CPU:** the device lists `arm64-v8a`.<br>**GPU:** `libOpenCL.so` exists at `/vendor/lib64/` or `/system/vendor/lib64/`.<br>**NPU:** all three hold: (1) `Build.SOC_MANUFACTURER` is "Google" or `SOC_MODEL` starts with "Tensor" (normalized), (2) `libLiteRtDispatch_GoogleTensor.so` is in `nativeLibraryDir`, (3) the vendor `libedgetpu_litert.so` exists. | Any of those facts is false. Detail shows raw `SOC_*` values. | A file check was denied, or device facts have not been read yet. |
-| **supported** | `ModelInfo.supportedBackends(TEXT)` lists the backend. For NPU, `ModelInfo.socName(TEXT)` must also equal `Build.SOC_MODEL` after normalization (`Tensor_G5` = `Tensor G5`). | Not listed, or the SoC names differ. Both raw names are shown. | No model, not inspected, or NPU listed without a SoC name. |
+| **supported** | `ModelInfo.supportedBackends(TEXT)` lists the backend. For NPU, the model's target SoC must also equal `Build.SOC_MODEL` after normalization (`Tensor_G5` = `Tensor G5`). | Not listed, or the SoC names differ. Both raw names are shown. | No model, not inspected, or NPU listed without a target SoC from any source. |
 | **initialized** | `EngineState.Ready` with exactly this backend: `Engine.initialize()` returned. | `Failed` with this backend, idle, or loaded with another backend. | `Loading` with this backend. |
 | **inferenceActive** | A generation on an engine initialized with this backend, for this model, streamed at least one token this session. | Otherwise. | n/a |
-| **telemetryConfirmed** | A completed generation on this backend and model returned `BenchmarkInfo` with `lastDecodeTokenCount > 0`. | No such generation. | Runtime benchmark disabled. |
-| **physicallyVerified** | All of: device SoC is Google Tensor **and** equals the model's NPU target SoC (`SocNames.matches`, i.e. running on the Tensor G5 target), **and** telemetry is confirmed. For **NPU**, TPU hook metrics (tile time or energy) must also have been parsed for this model. | Exact reason: "No physical target defined" (model has no NPU SoC); "Not verified on a physical Pixel 10: the model targets X but this device reports Y"; telemetry not confirmed; or no TPU hook metrics observed. | n/a |
+| **telemetryConfirmed** | A completed generation on this backend and model returned `BenchmarkInfo` with `lastDecodeTokenCount > 0`. For NPU, the latest Tensor TPU hook metrics (tile time or energy) for this model are quoted in the evidence text when observed; they are supporting detail, not a separate level. | No such generation. | Runtime benchmark disabled. |
 | **error** | Shows `Failed` init for this backend, or the last generation error on this backend. Cleared by a successful init or generation on it. | | |
 
-Wording of the evidence text:
-- Telemetry text always says *LiteRT-LM does not expose per-op delegate placement*. A confirmation
-  shows that the runtime completed a generation on the engine created for that backend, not which ops
-  ran where.
-- For NPU, the telemetry text also says that BenchmarkInfo on its own is **not** proof that the TPU
-  executed the model. Only the Tensor dispatch's telemetry-hook dumps raise NPU to PHYSICALLY_VERIFIED.
+### Target SoC sources (v0.2.0)
+
+The NPU *supported* check uses the first available source, and the UI names it:
+
+| Order | Source | Example |
+| :---: | :--- | :--- |
+| 1 | `ModelInfo.socName(TEXT)` | `Tensor_G5` |
+| 2 | Bundle's LiteRT build stamp: TFLite metadata entry `LiteRtStamp` (SoC manufacturer + model) | `Google` / `Tensor_G5` |
+| 3 | Filename suffix (clearly marked fallback) | `_Google_Tensor_G5` |
+
+### Wording of the evidence text
+
+- Telemetry text always says *LiteRT-LM does not expose per-op delegate placement*. A confirmation shows that the
+  runtime completed a generation on the engine created for that backend, not which ops ran where.
+- For NPU, the telemetry text also says that BenchmarkInfo on its own is **not** proof that the TPU executed the
+  model. TPU hook metrics, when present, are the closest evidence EdgeDeck can show.
+
+---
 
 ## Tensor TPU telemetry hooks (Tensor SDK v2.2 "telemetry hooks")
 
@@ -167,10 +193,12 @@ disables them (and is logged). It never changes the backend.
 **Caveat.** The dispatch library may read the environment variable only once per process, when it is
 first loaded. A fresh process start may therefore be needed after the setting is toggled.
 
+---
+
 ## Metric sources
 
 | Value | Source | Unavailable when |
-|---|---|---|
+| :--- | :--- | :--- |
 | `loadWallMs`, `wallTtftMs`, `wallTotalMs` | `WALL_CLOCK` (`SystemClock.elapsedRealtimeNanos`) | No token arrived, so TTFT is null. |
 | `runtimeMarkDurationsSec` | `RUNTIME`: `BenchmarkInfo.markDurationsInSecond` (0.20.0) | Map is empty, or no BenchmarkInfo. Non-finite entries are dropped. |
 | `tpuTileTimeUs`, `tpuEnergyUj` | Tensor dispatch telemetry-hook dumps (NPU only) | Hooks off, non-NPU, dump missing or unparseable. |
@@ -181,6 +209,8 @@ first loaded. A fresh process start may therefore be needed after the setting is
 | Thermal status | `ANDROID_API`: `PowerManager.currentThermalStatus`, mapped to NONE…SHUTDOWN | Call fails. |
 | Thermal headroom | `ANDROID_API`: `PowerManager.getThermalHeadroom(10)` | Returns NaN (unsupported, or polled faster than about once per second). |
 | Battery temperature | `ANDROID_API`: sticky `ACTION_BATTERY_CHANGED` `EXTRA_TEMPERATURE`/10 | Extra missing. |
+
+---
 
 ## Compatibility rules (`DefaultCompatibilityChecker`)
 
@@ -210,6 +240,8 @@ first loaded. A fresh process start may therefore be needed after the setting is
 
 **Overall verdict.** The best per-backend verdict, in the order COMPATIBLE > WITH_WARNINGS > UNKNOWN > INCOMPATIBLE.
 
+---
+
 ## NPU requirements (Google Tensor)
 - **Device and build:**
   - minSdk 31 and `arm64-v8a` only. Native libraries must be extracted (`useLegacyPackaging = true`).
@@ -228,6 +260,7 @@ first loaded. A fresh process start may therefore be needed after the setting is
   - On a Pixel 10, `Build.SOC_MODEL` is expected to identify Tensor G5, but the exact string has not
     been confirmed on a device.
   - EdgeDeck never hardcodes it. It compares normalized names and always shows the raw values.
+  - The model side comes from `ModelInfo`, then the `LiteRtStamp` build stamp, then the filename (v0.2.0).
 - **Backend:** `Backend.NPU(nativeLibraryDir = applicationInfo.nativeLibraryDir)`. LiteRT loads
   `libLiteRtDispatch_GoogleTensor.so` from there.
 
@@ -249,7 +282,7 @@ first loaded. A fresh process start may therefore be needed after the setting is
 `gemma-4-E2B-it_Google_Tensor_G5.litertlm`:
 
 | Property | Value |
-|---|---|
+| :--- | :--- |
 | Size | 3,206,299,658 bytes |
 | sha256 | `72d056066f34362adcecf6b76995de67ad899f6f33dfe9079593c1acd2984191` |
 | Container version | 1.8.0 |
@@ -259,6 +292,8 @@ first loaded. A fresh process start may therefore be needed after the setting is
 | `prefill_decode` | Contains `DISPATCH_OP` and `Tensor_G5` |
 
 EdgeDeck uses the bundle as-is and leaves the ExperimentalFlags NPU overrides null.
+
+---
 
 ## Not verified
 - **No on-device testing was done.** None of these has been run on a Pixel 10 (or any device): NPU,
@@ -270,7 +305,7 @@ EdgeDeck uses the bundle as-is and leaves the ExperimentalFlags NPU overrides nu
   - Whether the dispatch library honours `LITERT_VENDOR_HOOK_ARGS` set from inside the app process.
   - When the dumps are written.
   - The exact dump format. EdgeDeck parses the documented sample lines.
-- **APP TELEMETRY: UNVERIFIED until the Pixel 10 test.**
+- **App telemetry: unverified until the Pixel 10 test.**
 - Delta-chunk semantics come from the Kotlin layer, which passes each native message through without
   accumulating, together with upstream behaviour. The native side was not traced on a device.
 - Whether `getBenchmarkInfo().initTimeInSecond` is populated on a conversation is unknown. EdgeDeck only
@@ -278,3 +313,5 @@ EdgeDeck uses the bundle as-is and leaves the ExperimentalFlags NPU overrides nu
 - The vendor library and OpenCL checks are `File.exists()` on fixed paths. A device may keep them
   somewhere else, or SELinux may hide them. A "not found" result produces a warning, not a hard block,
   and the user can still try to initialize.
+
+[← Back to README](../README.md)

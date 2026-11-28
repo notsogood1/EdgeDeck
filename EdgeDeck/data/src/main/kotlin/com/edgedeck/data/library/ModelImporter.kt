@@ -31,6 +31,9 @@ import java.util.UUID
  * and reporting throttled [ImportState.Copying] progress, rename, verify size, reject duplicates
  * by hash, inspect with [ModelInspector] (a failure is recorded, not fatal), then save metadata.
  *
+ * [importLocalFile] runs the same pipeline for a file that is already in app storage (a verified
+ * download): it is moved into place instead of copied, then re-hashed and checked the same way.
+ *
  * Cancelling collection stops the copy at the next chunk. Unless the entry was saved, partial
  * and copied files are always deleted, even when the collector is already gone.
  */
@@ -47,11 +50,32 @@ class ModelImporter(
 
     /** Runs one import; see [com.edgedeck.domain.ModelLibraryRepository.import]. */
     fun import(uri: String): Flow<ImportState> = channelFlow {
-        ImportRun(uri, newId(), this).execute()
+        ImportRun(Source.Document(uri), newId(), this).execute()
     }.flowOn(ioDispatcher)
 
+    /**
+     * Imports [file] (already in app storage, e.g. a finished download) into the library: it is
+     * moved to its final location, re-hashed and compared with [expectedSha256] (if given), then
+     * goes through the same verify / duplicate / inspect / save steps as [import]. Unless the
+     * entry is saved, [file] and its moved copy are deleted.
+     * See [com.edgedeck.domain.ModelLibraryRepository.importDownloaded].
+     */
+    fun importLocalFile(
+        file: File,
+        displayName: String,
+        sourceName: String,
+        expectedSha256: String?,
+    ): Flow<ImportState> = channelFlow {
+        ImportRun(Source.Local(file, displayName, sourceName, expectedSha256), newId(), this).execute()
+    }.flowOn(ioDispatcher)
+
+    private sealed interface Source {
+        data class Document(val uri: String) : Source
+        data class Local(val file: File, val displayName: String, val sourceName: String, val expectedSha256: String?) : Source
+    }
+
     private inner class ImportRun(
-        private val uri: String,
+        private val source: Source,
         private val id: String,
         private val out: ProducerScope<ImportState>,
     ) {
@@ -72,13 +96,19 @@ class ModelImporter(
                     withContext(NonCancellable) {
                         partFile.delete()
                         modelFile.delete()
+                        (source as? Source.Local)?.file?.delete()
                     }
                 }
             }
         }
 
         /** Returns the terminal state ([ImportState.Done] or [ImportState.Failed]). */
-        private suspend fun perform(): ImportState {
+        private suspend fun perform(): ImportState = when (source) {
+            is Source.Document -> performDocument(source.uri)
+            is Source.Local -> performLocal(source)
+        }
+
+        private suspend fun performDocument(uri: String): ImportState {
             val meta = documents.query(uri)
             val sourceName = meta.displayName?.trim().orEmpty()
             if (sourceName.isEmpty()) {
@@ -101,20 +131,57 @@ class ModelImporter(
                 }
             }
 
-            val (copiedBytes, sha256) = copy(totalBytes)
+            val (copiedBytes, sha256) = copy(uri, totalBytes)
 
             if (!partFile.renameTo(modelFile)) {
                 return ImportState.Failed("The copied file could not be moved into the model library.")
             }
             out.send(ImportState.Verifying)
-            verify(copiedBytes, totalBytes)?.let { return ImportState.Failed(it) }
+            return finish(displayNameFor(sourceName), sourceName, copiedBytes, totalBytes, sha256)
+        }
+
+        private suspend fun performLocal(local: Source.Local): ImportState {
+            val sourceName = local.sourceName.trim()
+            if (!sourceName.endsWith(MODEL_EXTENSION, ignoreCase = true)) {
+                return ImportState.Failed(
+                    "Only LiteRT-LM model files ($MODEL_EXTENSION) can be imported. \"$sourceName\" is not one.",
+                )
+            }
+            if (!local.file.isFile) {
+                return ImportState.Failed("The downloaded file is missing: ${local.file.name}.")
+            }
+            out.send(ImportState.Verifying)
+            val sizeBefore = local.file.length()
+            if (!local.file.renameTo(modelFile)) {
+                return ImportState.Failed("The downloaded file could not be moved into the model library.")
+            }
+            val (hashedBytes, sha256) = hash(modelFile)
+            val expected = local.expectedSha256?.trim()?.lowercase()
+            if (expected != null && expected != sha256) {
+                return ImportState.Failed(
+                    "SHA-256 mismatch: expected $expected, the file in app storage is $sha256.",
+                )
+            }
+            val displayName = local.displayName.trim().ifEmpty { displayNameFor(sourceName) }
+            return finish(displayName, sourceName, hashedBytes, sizeBefore, sha256)
+        }
+
+        /** Shared tail of every import: verify, reject duplicates, inspect, save. [modelFile] is in place. */
+        private suspend fun finish(
+            displayName: String,
+            sourceName: String,
+            copiedBytes: Long,
+            reportedBytes: Long?,
+            sha256: String,
+        ): ImportState {
+            verify(copiedBytes, reportedBytes)?.let { return ImportState.Failed(it) }
             findDuplicate(sha256)?.let { return duplicateFailure(it) }
 
             out.send(ImportState.Inspecting)
-            val inspection = inspect()
+            val inspection = inspect(sourceName)
             val entry = ModelEntry(
                 id = id,
-                displayName = displayNameFor(sourceName),
+                displayName = displayName,
                 sourceName = sourceName,
                 filePath = modelFile.absolutePath,
                 sizeBytes = copiedBytes,
@@ -128,7 +195,7 @@ class ModelImporter(
         }
 
         /** Streams the document into [partFile]; returns bytes copied and the SHA-256 hex digest. */
-        private suspend fun copy(totalBytes: Long?): Pair<Long, String> {
+        private suspend fun copy(uri: String, totalBytes: Long?): Pair<Long, String> {
             val digest = MessageDigest.getInstance("SHA-256")
             val buffer = ByteArray(BUFFER_BYTES)
             var copied = 0L
@@ -160,6 +227,23 @@ class ModelImporter(
             return copied to digest.digest().toHex()
         }
 
+        /** Reads [file] once; returns its length and SHA-256 hex digest. */
+        private suspend fun hash(file: File): Pair<Long, String> {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(BUFFER_BYTES)
+            var total = 0L
+            file.inputStream().use { input ->
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                    total += read
+                }
+            }
+            return total to digest.digest().toHex()
+        }
+
         /** Returns a failure message, or null if the copy is intact. */
         private fun verify(copiedBytes: Long, reportedBytes: Long?): String? = when {
             copiedBytes == 0L -> "The selected file is empty."
@@ -171,8 +255,8 @@ class ModelImporter(
             else -> null
         }
 
-        private suspend fun inspect(): Result<ModelInspection> = try {
-            inspector.inspect(modelFile.absolutePath)
+        private suspend fun inspect(sourceName: String): Result<ModelInspection> = try {
+            inspector.inspect(modelFile.absolutePath, sourceName)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -51,15 +51,13 @@ object BackendStatusRules {
         generationErrors: Map<BackendKind, String> = emptyMap(),
         tpuTelemetry: Collection<TpuTelemetry> = emptyList(),
     ): List<BackendStatus> = BackendKind.entries.map { kind ->
-        val telemetryEvidence = telemetryConfirmed(kind, model, telemetry, runtimeBenchmarkEnabled)
         BackendStatus(
             kind = kind,
             available = available(kind, device),
             supported = supported(kind, model, device),
             initialized = initialized(kind, model, engineState),
-            telemetryConfirmed = telemetryEvidence,
+            telemetryConfirmed = telemetryConfirmed(kind, model, telemetry, runtimeBenchmarkEnabled, tpuTelemetry),
             inferenceActive = inferenceActive(kind, model, activity),
-            physicallyVerified = physicallyVerified(kind, model, device, telemetryEvidence, tpuTelemetry),
             error = error(kind, engineState, generationErrors),
         )
     }
@@ -75,41 +73,6 @@ object BackendStatusRules {
         } else {
             Evidence.No("No generation on $kind has streamed tokens for this model in this session.")
         }
-    }
-
-    /**
-     * Yes only on the physical target: the device SoC equals the model's NPU target SoC (normalized),
-     * telemetry is confirmed for this backend, and for NPU Google Tensor TPU hook metrics (tile time
-     * or energy) were observed for this model.
-     */
-    fun physicallyVerified(
-        kind: BackendKind,
-        model: ModelEntry?,
-        device: DeviceProfile?,
-        telemetryConfirmed: Evidence,
-        tpuTelemetry: Collection<TpuTelemetry>,
-    ): Evidence {
-        if (device == null) return Evidence.No("Device facts not read yet.")
-        if (model == null) return Evidence.No("No model loaded.")
-        val target = model.inspection?.npuSocName?.takeIf { it.isNotBlank() }
-            ?: return Evidence.No("No physical target defined: the model reports no NPU target SoC.")
-        val socText = "SOC_MODEL \"${device.socModel}\" (manufacturer \"${device.socManufacturer}\")"
-        if (!SocNames.isGoogleTensor(device.socManufacturer, device.socModel) || !SocNames.matches(target, device.socModel)) {
-            return Evidence.No("Not verified on a physical Pixel 10: the model targets \"$target\" but this device reports $socText.")
-        }
-        if (telemetryConfirmed !is Evidence.Yes) {
-            return Evidence.No("Running on the target SoC \"$target\", but runtime telemetry is not confirmed for $kind yet.")
-        }
-        if (kind != BackendKind.NPU) {
-            return Evidence.Yes("Telemetry confirmed for $kind on the physical target ($socText matches \"$target\"). $NO_PLACEMENT_NOTE")
-        }
-        val tpu = tpuTelemetry.lastOrNull { it.modelId == model.id && (it.tileTimeUs != null || it.energyUj != null) }
-            ?: return Evidence.No("Running on \"$target\" with runtime telemetry, but no Google Tensor TPU hook metrics (tile time or energy) were observed. $NPU_BENCHMARK_NOT_TPU_PROOF")
-        val parts = listOfNotNull(
-            tpu.tileTimeUs?.let { "average TPU tile time $it us" },
-            tpu.energyUj?.let { "average TPU energy $it uJ per inference" },
-        ).joinToString(", ")
-        return Evidence.Yes("On the physical target ($socText matches \"$target\"): runtime telemetry confirmed and the Google Tensor dispatch telemetry hooks reported $parts.")
     }
 
     fun available(kind: BackendKind, device: DeviceProfile?): Evidence {
@@ -153,12 +116,15 @@ object BackendStatusRules {
         }
         if (kind != BackendKind.NPU) return Evidence.Yes("ModelInfo.supportedBackends(TEXT) lists $kind.")
         val soc = inspection.npuSocName
+        val from = inspection.npuSocSource?.let { " (target SoC from ${it.label})" } ?: ""
         return when {
-            soc.isNullOrBlank() -> Evidence.Unknown("Model lists NPU but reports no target SoC name.")
-            device == null -> Evidence.Unknown("Model compiled for \"$soc\"; device SoC not read yet.")
+            soc.isNullOrBlank() -> Evidence.Unknown(
+                "Model lists NPU but no target SoC was found (not in ModelInfo, no LiteRtStamp build stamp, no SoC in the file name).",
+            )
+            device == null -> Evidence.Unknown("Model compiled for \"$soc\"$from; device SoC not read yet.")
             SocNames.matches(soc, device.socModel) ->
-                Evidence.Yes("Model lists NPU, compiled for \"$soc\"; device SOC_MODEL is \"${device.socModel}\".")
-            else -> Evidence.No("Model compiled for \"$soc\" but device SOC_MODEL is \"${device.socModel}\".")
+                Evidence.Yes("Model lists NPU, compiled for \"$soc\"$from; device SOC_MODEL is \"${device.socModel}\".")
+            else -> Evidence.No("Model compiled for \"$soc\"$from but device SOC_MODEL is \"${device.socModel}\".")
         }
     }
 
@@ -178,21 +144,37 @@ object BackendStatusRules {
         EngineState.Idle -> Evidence.No("No engine loaded.")
     }
 
+    /**
+     * @param tpuTelemetry Google Tensor TPU hook dumps; for NPU the latest one with tile time or energy
+     *   for this model is quoted in the Yes text. It is supporting detail, not an extra ladder level.
+     */
     fun telemetryConfirmed(
         kind: BackendKind,
         model: ModelEntry?,
         telemetry: Collection<TelemetryConfirmation>,
         runtimeBenchmarkEnabled: Boolean,
+        tpuTelemetry: Collection<TpuTelemetry> = emptyList(),
     ): Evidence {
         val hit = model?.let { m -> telemetry.lastOrNull { it.modelId == m.id && it.backend == kind && it.decodeTokens > 0 } }
         if (hit != null) {
             val rate = hit.decodeTokensPerSec?.let { String.format(java.util.Locale.ROOT, " at %.2f tok/s", it) } ?: ""
-            val npuNote = if (kind == BackendKind.NPU) " $NPU_BENCHMARK_NOT_TPU_PROOF" else ""
+            val npuNote = if (kind == BackendKind.NPU) " ${npuHookNote(model, tpuTelemetry)}" else ""
             return Evidence.Yes("Runtime BenchmarkInfo reported ${hit.decodeTokens} decode tokens$rate on an engine initialized with $kind. $NO_PLACEMENT_NOTE$npuNote")
         }
         if (!runtimeBenchmarkEnabled) {
             return Evidence.Unknown("Runtime benchmark is disabled in Settings, so LiteRT-LM returns no telemetry. $NO_PLACEMENT_NOTE")
         }
         return Evidence.No("No completed generation on $kind has returned runtime BenchmarkInfo yet. $NO_PLACEMENT_NOTE")
+    }
+
+    /** TPU hook metrics for [model] if observed, otherwise the "BenchmarkInfo is not TPU proof" caveat. */
+    private fun npuHookNote(model: ModelEntry, tpuTelemetry: Collection<TpuTelemetry>): String {
+        val tpu = tpuTelemetry.lastOrNull { it.modelId == model.id && (it.tileTimeUs != null || it.energyUj != null) }
+            ?: return "$NPU_BENCHMARK_NOT_TPU_PROOF No Google Tensor TPU hook metrics were observed."
+        val parts = listOfNotNull(
+            tpu.tileTimeUs?.let { String.format(java.util.Locale.ROOT, "average TPU tile time %.1f us", it) },
+            tpu.energyUj?.let { String.format(java.util.Locale.ROOT, "average TPU energy %.3f uJ per inference", it) },
+        ).joinToString(", ")
+        return "The Google Tensor dispatch telemetry hooks reported $parts."
     }
 }

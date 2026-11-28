@@ -1,29 +1,69 @@
 # Known limitations
 
+[← Back to README](../README.md)
+
+What is unverified in EdgeDeck v0.2.0, what is limited by design, and what to expect from the build host.
+
+---
+
 ## Not verified (no physical Pixel 10 was available)
-- **No on-device testing of any kind.** The APK was built and unit-tested on a Raspberry Pi; it has not been installed on a phone.
-- **Tensor G5 TPU/NPU path unverified.** Wiring: `Backend.NPU(nativeLibraryDir)` → libLiteRt 2.4.0 → `libLiteRtDispatch_GoogleTensor.so` 2.4.0 (extracted, `useLegacyPackaging`) → vendor `libedgetpu_litert.so`. Whether initialization succeeds on a Pixel 10 with the official bundle is unknown until tested.
-- **APP TELEMETRY: UNVERIFIED.** TPU tile time / energy come from the Google Tensor dispatch hooks (`LITERT_VENDOR_HOOK_ARGS`), which Google documents only for CLI tools. EdgeDeck sets the variable in-process before an NPU load and parses the dump files if they appear. If the dispatch library ignores it in an app, those metrics stay "Unavailable" and NPU cannot reach *Physically verified* (by design).
-- The dispatch library may read `LITERT_VENDOR_HOOK_ARGS` once per process; toggling the setting may need an app restart.
-- GPU availability is inferred from `libOpenCL.so` on vendor paths; the real GPU init result is only known after a load.
-- `Build.SOC_MODEL` on Pixel 10 is compared (normalized) with the bundle's `Tensor_G5`; the actual string reported by the phone has not been observed.
-- Whether the Tensor_G5 bundle also runs on CPU/GPU is whatever `ModelInfo.supportedBackends` reports after import; not tested.
+
+| Area | Limitation |
+| :--- | :--- |
+| **On-device testing** | None of any kind. The APK was built and unit-tested on a Raspberry Pi; it has not been installed on a phone |
+| **Tensor G5 TPU/NPU path** | Wiring: `Backend.NPU(nativeLibraryDir)` → `libLiteRt` 2.4.0 → `libLiteRtDispatch_GoogleTensor.so` 2.4.0 (extracted, `useLegacyPackaging`) → vendor `libedgetpu_litert.so`. Whether initialization succeeds on a Pixel 10 with the official bundle is unknown until tested |
+| **In-app TPU hook telemetry** | **Unverified.** TPU tile time and energy come from the Google Tensor dispatch hooks (`LITERT_VENDOR_HOOK_ARGS`), which Google documents only for CLI tools. EdgeDeck sets the variable in-process before an NPU load and parses the dump files if they appear. If the dispatch library ignores it in an app, those metrics stay *Unavailable* |
+| **Hook setting changes** | The dispatch library may read `LITERT_VENDOR_HOOK_ARGS` once per process; toggling the setting may need an app restart |
+| **GPU availability** | Inferred from `libOpenCL.so` on vendor paths; the real GPU init result is only known after a load |
+| **SoC string** | `Build.SOC_MODEL` on a Pixel 10 is compared (normalized) with the bundle's `Tensor_G5`; the actual string reported by the phone has not been observed |
+| **`LiteRtStamp` fallback** | Reading the bundle's build stamp has not been exercised on a device, and not every published bundle may carry one. The filename fallback is a guess by nature and is labelled as such |
+| **CPU/GPU on the Tensor_G5 bundle** | Whatever `ModelInfo.supportedBackends` reports after import; not tested |
+| **Hugging Face and update flows** | Not exercised end to end on a phone |
+
+---
+
+## Network and updates
+
+| Topic | Limitation |
+| :--- | :--- |
+| **`INTERNET` permission** | Present from v0.2.0, used only for user-initiated actions: Hugging Face browse/download and GitHub Releases update check/download (or an update check on start, if the user opts in). No telemetry, analytics or background traffic, but the permission itself is granted at install like for any Android app |
+| **Signing key continuity** | In-place updates require every future release to be signed with the same release key as v0.2.0. If that key were lost, users would have to uninstall and reinstall (losing app data). The updater refuses an APK whose package name or signing certificate does not match the installed app |
+| **v0.1.0 → v0.2.0** | v0.1.0 was a debug build (`com.edgedeck.app.debug`, debug key). It cannot update in place to `com.edgedeck.app`; a one-time install of the release build is needed. The apps coexist and do not share data, so models must be imported again |
+| **Install permission** | Installing an update needs the user to allow EdgeDeck to install unknown apps (`REQUEST_INSTALL_PACKAGES`) and to confirm Android's standard prompt. Nothing installs silently |
+| **Downloads need space** | A Hugging Face download needs room for the file plus 64 MiB headroom in app storage |
+
+---
 
 ## By design
-- LiteRT-LM exposes no per-op delegate placement. "Telemetry confirmed" means the runtime returned BenchmarkInfo for a generation on an engine initialized with that backend; for NPU this alone is not called TPU proof.
-- No automatic backend fallback. A failed NPU/GPU init is shown as *Error*; the user picks another backend.
-- No models are bundled; the official Gemma 4 E2B Tensor_G5 bundle must be imported (3.2 GB; needs ~3.3 GB free for the app-private copy).
-- One engine (one loaded model) at a time; switching chats rebuilds the native conversation from stored history (re-prefill).
-- Text chat only; vision/audio inputs of Gemma 4 are not exposed.
-- Settings are limited to options LiteRT-LM 0.20.0 accepts.
+
+| Topic | Behaviour |
+| :--- | :--- |
+| **Telemetry confirmed ≠ TPU proof** | LiteRT-LM exposes no per-op delegate placement. *Telemetry confirmed* means the runtime returned BenchmarkInfo for a generation on an engine initialized with that backend; for NPU this alone is not called TPU proof. v0.2.0 has no higher ladder level |
+| **No automatic backend fallback** | A failed NPU/GPU init is shown as *Error*; the user picks another backend. The Chat quick switcher uses the model's remembered backend and does not fall back either |
+| **No bundled model** | The official Gemma 4 E2B Tensor_G5 bundle must be imported (3.2 GB; needs about 3.3 GB free for the app-private copy) |
+| **One engine at a time** | One loaded model; switching chats or models rebuilds the native conversation from stored history (re-prefill) |
+| **Text only** | Vision/audio inputs of Gemma 4 are not exposed |
+| **Settings** | Limited to options LiteRT-LM 0.20.0 accepts |
+
+---
 
 ## Build host
-- aapt2 is a native build from AOSP android-17.0.0_r1 (version 2.20) via `android.aapt2FromMavenOverride`; not Google's Maven binary (see AAPT2_ARM64.md). AGP prints an "experimental option" warning for it.
-- Building on a Raspberry Pi 4: a clean `assembleDebug` takes ~12 min, a from-source aapt2 ~1.5–2 h.
-- The debug APK is ~90 MB (LiteRT, GPU accelerator, LiteRT-LM JNI, Tensor dispatch + compiler plugin), unminified, debug-signed.
-- `androidx.work` is pulled in transitively by `litert-api`; its permissions are removed from the manifest. Its components remain declared but unused.
+
+| Topic | Limitation |
+| :--- | :--- |
+| **aapt2** | A native build from AOSP `android-17.0.0_r1` (version 2.20) via `android.aapt2FromMavenOverride`, not Google's Maven binary (see [aapt2 on ARM64](AAPT2_ARM64.md)). AGP prints an "experimental option" warning for it |
+| **Build time** | On a Raspberry Pi 4, a clean build takes about 12 min; a from-source aapt2 about 1.5–2 h |
+| **APK size** | About 90 MB (LiteRT, GPU accelerator, LiteRT-LM JNI, Tensor dispatch + compiler plugin), unminified |
+| **`androidx.work`** | Pulled in transitively by `litert-api`; its permissions are removed from the manifest. Its components remain declared but unused |
+
+---
 
 ## Data
-- Compatibility reports are computed when the Library is shown, not persisted.
-- A corrupt metadata file is replaced with an empty default; model files on disk are re-adopted at next start as "Recovered model" (startup recovery), partial imports are deleted.
-- Performance log keeps the newest 500 records.
+
+| Topic | Behaviour |
+| :--- | :--- |
+| **Compatibility reports** | Computed when the Library is shown, not persisted |
+| **Corrupt metadata** | Replaced with an empty default; model files on disk are re-adopted at the next start as "Recovered model"; partial imports are deleted |
+| **Performance log** | Keeps the newest 500 records |
+
+[← Back to README](../README.md)

@@ -1,0 +1,51 @@
+{
+  "url": "https://api.github.com/repos/notsogood1/EdgeDeck/releases/1000003",
+  "assets_url": "https://api.github.com/repos/notsogood1/EdgeDeck/releases/1000003/assets",
+  "html_url": "https://github.com/notsogood1/EdgeDeck/releases/tag/v0.3.0",
+  "id": 1000003,
+  "node_id": "RE_test_fixture",
+  "tag_name": "v0.3.0",
+  "target_commitish": "main",
+  "name": "EdgeDeck v0.3.0",
+  "draft": false,
+  "immutable": false,
+  "prerelease": false,
+  "created_at": "2026-12-01T10:00:00Z",
+  "updated_at": "2026-12-01T10:05:00Z",
+  "published_at": "2026-12-01T10:04:00Z",
+  "assets": [
+    {
+      "url": "https://api.github.com/repos/notsogood1/EdgeDeck/releases/assets/2000001",
+      "id": 2000001,
+      "node_id": "RA_test_fixture_1",
+      "name": "EdgeDeck-v0.3.0-debug.apk",
+      "label": null,
+      "content_type": "application/vnd.android.package-archive",
+      "state": "uploaded",
+      "size": 90000000,
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "download_count": 0,
+      "created_at": "2026-12-01T10:01:00Z",
+      "updated_at": "2026-12-01T10:02:00Z",
+      "browser_download_url": "https://github.com/notsogood1/EdgeDeck/releases/download/v0.3.0/EdgeDeck-v0.3.0-debug.apk"
+    },
+    {
+      "url": "https://api.github.com/repos/notsogood1/EdgeDeck/releases/assets/2000002",
+      "id": 2000002,
+      "node_id": "RA_test_fixture_2",
+      "name": "EdgeDeck-v0.3.0.apk",
+      "label": null,
+      "content_type": "application/vnd.android.package-archive",
+      "state": "uploaded",
+      "size": 85000000,
+      "digest": "sha256:ae6b2b2ea3e46964152110ad5bd64b754f39273add2eb4cc417bbbbd72c5e6e7",
+      "download_count": 0,
+      "created_at": "2026-12-01T10:03:00Z",
+      "updated_at": "2026-12-01T10:04:00Z",
+      "browser_download_url": "https://github.com/notsogood1/EdgeDeck/releases/download/v0.3.0/EdgeDeck-v0.3.0.apk"
+    }
+  ],
+  "tarball_url": "https://api.github.com/repos/notsogood1/EdgeDeck/tarball/v0.3.0",
+  "zipball_url": "https://api.github.com/repos/notsogood1/EdgeDeck/zipball/v0.3.0",
+  "body": "## EdgeDeck v0.3.0\r\n* Test fixture release notes.\r\n\r\nEdgeDeck-v0.3.0.apk SHA-256: `ae6b2b2ea3e46964152110ad5bd64b754f39273add2eb4cc417bbbbd72c5e6e7`\r\n"
+}

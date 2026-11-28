@@ -1,42 +1,232 @@
 # EdgeDeck
 
-On-device LLM chat for the Pixel 10 (Tensor G5), built on Google AI Edge **LiteRT-LM 0.20.0** over
-**LiteRT 2.4.0**, with the Google Tensor dispatch runtime **2.4.0** for the TPU/NPU path.
-Kotlin · Jetpack Compose · Material 3 · Coroutines/Flow · DataStore · Koin. Local-first: no network permission, no telemetry.
+<p align="center">
+  <img src="docs/assets/edgedeck-logo.svg" alt="EdgeDeck logo" width="112" height="112"/>
+</p>
 
-## Layout
-| Path | What |
-|---|---|
-| `EdgeDeck/` | Android project (`:domain`, `:data`, `:inference`, `:app`) |
-| Release `v0.1.0` | `EdgeDeck-debug.apk` (debug build, arm64-v8a) — attached to the GitHub release, not committed |
-| `docs/VERSIONS.md` | Exact versions |
-| `docs/ARCHITECTURE.md` | Layers, DI, data flow, backend state ladder |
-| `docs/MODEL_IMPORT.md` | Getting a `.litertlm` in, validation, compatibility, recovery |
-| `docs/INFERENCE.md` | LiteRT-LM usage, backends, NPU/TPU, telemetry, evidence |
-| `docs/AAPT2_ARM64.md` | Native aapt2 for this ARM64 build host |
-| `docs/TEST_RESULTS.md` | Build + unit test results |
-| `docs/KNOWN_LIMITATIONS.md` | What is unverified / by design |
-| `docs/PIXEL10_INSTALL.md` | Install + ADB verification steps |
-| `toolchain/` | CMake, Gradle, aapt2 build (`aapt2-build/`), installed `bin/aapt2` |
+<p align="center">
+  <b>On-device LLM chat for the Pixel 10 (Tensor G5), built on Google AI Edge LiteRT-LM.</b>
+</p>
 
+<p align="center">
+  <a href="#license"><img alt="License: not yet specified" src="https://img.shields.io/badge/license-not%20yet%20specified-555555?style=flat-square&labelColor=111111"/></a>
+  <img alt="Platform: Android" src="https://img.shields.io/badge/platform-Android-555555?style=flat-square&labelColor=111111"/>
+  <img alt="API 31+" src="https://img.shields.io/badge/API-31%2B-555555?style=flat-square&labelColor=111111"/>
+  <img alt="ABI: arm64-v8a" src="https://img.shields.io/badge/ABI-arm64--v8a-555555?style=flat-square&labelColor=111111"/>
+  <img alt="LiteRT-LM 0.20.0" src="https://img.shields.io/badge/LiteRT--LM-0.20.0-555555?style=flat-square&labelColor=111111"/>
+  <img alt="LiteRT 2.4.0" src="https://img.shields.io/badge/LiteRT-2.4.0-555555?style=flat-square&labelColor=111111"/>
+  <a href="https://github.com/notsogood1/EdgeDeck/releases/latest"><img alt="Latest GitHub release" src="https://img.shields.io/github/v/release/notsogood1/EdgeDeck?include_prereleases&style=flat-square&color=555555&labelColor=111111"/></a>
+</p>
 
-## Model (not included)
-EdgeDeck ships no model. Download the official Tensor_G5 bundle (3.2 GB, Apache-2.0 per its model card;
-too large for GitHub) from Hugging Face and import it in the app:
+<p align="center">
+  <a href="#getting-started">Get started</a> |
+  <a href="#build-from-source">Build from source</a> |
+  <a href="#documentation">Documentation</a> |
+  <a href="docs/RELEASE_NOTES_v0.2.0.md">Release notes</a> |
+  <a href="#contributing">Contributing</a> |
+  <a href="#license">License</a>
+</p>
+
+---
+
+### Latest release
+
+**Latest release: v0.2.0** — [release notes](docs/RELEASE_NOTES_v0.2.0.md) |
+[download from GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases/latest) |
+[all releases](https://github.com/notsogood1/EdgeDeck/releases)
+
+> [!IMPORTANT]
+> **Status:** EdgeDeck builds and passes its JVM unit tests, but it has **not yet been tested on a
+> physical Pixel 10**. CPU, GPU and Tensor G5 TPU/NPU execution are **unverified** on a device, and so
+> is the in-app TPU telemetry. EdgeDeck ships **no model**; see [Get a model](#get-a-model).
+
+## Overview
+
+EdgeDeck is a local-first Android chat app for LiteRT-LM (`.litertlm`) models. Inference runs entirely
+on the phone through **LiteRT-LM 0.20.0** on **LiteRT 2.4.0**, with the **Google Tensor dispatch
+runtime 2.4.0** (Google Tensor SDK v2.2) for the Tensor G5 TPU/NPU path.
+
+It is written in Kotlin with Jetpack Compose, Material 3, Coroutines/Flow, DataStore and Koin, in a
+monochrome matte-carbon design: black, charcoal, grays and white only.
+
+EdgeDeck reports what it can prove and nothing more. A backend is only shown as initialized when the
+runtime said so, a metric it cannot measure is shown as *Unavailable* (never 0), and a failed backend is
+never silently replaced by another one.
+
+### What's new in v0.2.0
+
+* **Hugging Face model browser:** search and sort `.litertlm` models in the app, then download with
+  resume and SHA-256 verification into the existing import flow.
+* **In-app updates from GitHub Releases:** only when you ask (or opt in), with SHA-256, package-name and
+  signing-certificate checks, installed through the standard Android update prompt.
+* **Release-signed build `com.edgedeck.app`:** in-place updates work from v0.2.0 onward.
+* **Chat quick model switcher** with per-model backend, generation parameters and system prompt.
+* **Simpler backend ladder** and **target SoC from the bundle's LiteRT build stamp**.
+
+Full details: [Release notes v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
+
+---
+
+## Key features
+
+* **On-device chat with streaming and Stop:** token-by-token streaming over LiteRT-LM's message
+  callback; Stop cancels the native generation. Text chat only.
+* **Explicit backends, no fallback:** choose CPU, GPU (OpenCL) or TPU/NPU (Google Tensor) per load. A
+  failed initialization is shown as *Error* with the runtime message; nothing else is tried.
+* **Backend ladder:** each backend reports the highest level it has evidence for:
+  *Unavailable → Available → Supported → Initialized → Inference active → Telemetry confirmed*, plus
+  *Error*. See [Architecture](docs/ARCHITECTURE.md#backend-ladder).
+* **Model library:** import through the Android file picker or download from Hugging Face. Every model is
+  copied to app-private storage, SHA-256 hashed, de-duplicated and inspected with LiteRT-LM `ModelInfo`
+  (no engine load), then given a per-backend compatibility verdict.
+* **Target SoC detection:** read from LiteRT-LM `ModelInfo`. When that reports none, it is read from the
+  bundle's LiteRT build stamp (TFLite metadata entry `LiteRtStamp`, for example `Google` / `Tensor_G5`),
+  with the filename (`_Google_Tensor_G5`) as a clearly marked fallback.
+* **Quick model switcher:** switch models from Chat. Backend, generation parameters and system prompt are
+  remembered per model.
+* **Honest metrics:** every value carries its source (`RUNTIME`, `WALL_CLOCK`, `ANDROID_API`,
+  `TENSOR_HOOK`). Performance history keeps the newest 500 records.
+* **User-initiated network only:** the `INTERNET` permission is used only when you browse or download
+  from Hugging Face or check for or download an update from GitHub. No telemetry, no analytics, no
+  background network traffic.
+
+---
+
+## Getting started
+
+### Requirements
+
+| | |
+| :--- | :--- |
+| **Device** | Pixel 10 (Tensor G5) is the target. CPU/GPU may work on other arm64 Android phones; TPU/NPU needs Tensor G5 plus a bundle compiled for it. |
+| **Android** | API 31 or newer (minSdk 31, targetSdk 37) |
+| **ABI** | `arm64-v8a` only |
+| **Storage** | About the model's size free in app storage, plus 64 MiB headroom (the Tensor G5 Gemma 4 bundle needs about 3.3 GB) |
+
+### Installation
+
+1. Download the release APK from [GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases)
+   and check its SHA-256 against the [release notes](docs/RELEASE_NOTES_v0.2.0.md).
+2. Install it:
+   ```bash
+   adb install -r <release APK>     # package com.edgedeck.app
+   ```
+   Or open the APK on the phone and allow installs from that source.
+3. Later versions can be installed from the in-app update check (Settings).
+
+> [!NOTE]
+> **Coming from v0.1.0?** v0.1.0 was a debug build (`com.edgedeck.app.debug`, debug key). It cannot be
+> updated in place to the release-signed `com.edgedeck.app`. Install the v0.2.0 release APK once; the two
+> apps can coexist, and their data is separate, so models have to be imported again. From v0.2.0 onward,
+> updates install in place.
+
+Step-by-step ADB install and TPU verification: [Pixel 10 install](docs/PIXEL10_INSTALL.md).
+
+### Get a model
+
+EdgeDeck ships no model. The recommended bundle is the official Gemma 4 E2B build for Tensor G5 from
+[`litert-community/gemma-4-E2B-it-litert-lm`](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm)
+(3,206,299,658 bytes, Apache-2.0 per its model card).
+
+**In the app (v0.2.0):** open the Hugging Face browser from the Library screen, search for `gemma-4-E2B-it-litert-lm`, pick
+`gemma-4-E2B-it_Google_Tensor_G5.litertlm` and download. The download resumes after interruptions and is
+verified with SHA-256 before it is imported.
+
+**Manually:** download on a computer, then import with **Library > Import**:
+
 ```bash
 curl -L -o gemma-4-E2B-it_Google_Tensor_G5.litertlm \
   https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it_Google_Tensor_G5.litertlm
-sha256sum gemma-4-E2B-it_Google_Tensor_G5.litertlm   # 72d056066f34362adcecf6b76995de67ad899f6f33dfe9079593c1acd2984191
+sha256sum gemma-4-E2B-it_Google_Tensor_G5.litertlm
+# 72d056066f34362adcecf6b76995de67ad899f6f33dfe9079593c1acd2984191
+adb push gemma-4-E2B-it_Google_Tensor_G5.litertlm /sdcard/Download/
 ```
-See docs/MODEL_IMPORT.md and docs/PIXEL10_INSTALL.md.
 
-## Build (this machine)
+For CPU/GPU, the same repository provides `gemma-4-E2B-it.litertlm` (2,588,147,712 bytes). Use bundles as
+downloaded; EdgeDeck never modifies model files. More: [Model import](docs/MODEL_IMPORT.md).
+
+---
+
+## Build from source
+
+EdgeDeck is built with **AGP 9.5.3**, **Kotlin 2.4.21** and **Gradle 9.9.3** (wrapper), on JDK 21,
+against compileSdk **37.2**. All native code comes from prebuilt AARs; no NDK is needed.
+
 ```bash
-cd ~/edgedeck/EdgeDeck
+git clone https://github.com/notsogood1/EdgeDeck.git
+cd EdgeDeck/EdgeDeck
+
+# Debug build (com.edgedeck.app.debug) + unit tests
 ./gradlew assembleDebug :domain:test testDebugUnitTest
-# requires ~/.gradle/gradle.properties:
-#   android.aapt2FromMavenOverride=$HOME/edgedeck/toolchain/bin/aapt2
-#   org.gradle.java.home=/usr/lib/jvm/java-21-openjdk-arm64
+
+# Release build (com.edgedeck.app)
+./gradlew assembleRelease
 ```
 
-Status: builds and passes unit tests; **not yet tested on a physical Pixel 10** (TPU execution unverified).
+Release signing is configured outside git. Point the Gradle property `edgedeck.signing.properties` (for
+example in `~/.gradle/gradle.properties`) at a properties file with `storeFile`, `storePassword`,
+`keyAlias` and `keyPassword`. Without it, the release build is unsigned. Keystores and signing files are
+ignored by `.gitignore`.
+
+> [!NOTE]
+> **ARM64 Linux build hosts** (EdgeDeck is developed on a Raspberry Pi 4): Google publishes aapt2 for
+> x86-64 only. EdgeDeck uses aapt2 2.20 built natively from AOSP `android-17.0.0_r1`, wired in through
+> `~/.gradle/gradle.properties`:
+> ```
+> android.aapt2FromMavenOverride=$HOME/edgedeck/toolchain/bin/aapt2
+> org.gradle.java.home=/usr/lib/jvm/java-21-openjdk-arm64
+> ```
+> See [aapt2 on ARM64](docs/AAPT2_ARM64.md). On x86-64 hosts, the stock aapt2 from Google Maven works.
+
+### Repository layout
+
+| Path | Contents |
+| :--- | :--- |
+| `EdgeDeck/` | Android project: `:domain`, `:data`, `:inference`, `:app` |
+| `docs/` | Documentation and release notes |
+| `toolchain/` | Native aapt2 build scripts (`aapt2-build/`); fetched sources and binaries are not committed |
+
+Release APKs are attached to [GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases), not
+committed.
+
+---
+
+## Documentation
+
+| Document | What it covers |
+| :--- | :--- |
+| [Architecture](docs/ARCHITECTURE.md) | Modules, DI, data flows, backend ladder, persistence, network use |
+| [Model import](docs/MODEL_IMPORT.md) | File picker and Hugging Face paths, validation, compatibility, recovery |
+| [Inference](docs/INFERENCE.md) | LiteRT-LM usage, backends, Tensor NPU, telemetry, metric sources |
+| [Pixel 10 install](docs/PIXEL10_INSTALL.md) | ADB install, model, logs, TPU verification steps |
+| [Versions](docs/VERSIONS.md) | Exact toolchain and library versions |
+| [Known limitations](docs/KNOWN_LIMITATIONS.md) | What is unverified, and what is by design |
+| [Test results](docs/TEST_RESULTS.md) | Build and unit test results |
+| [aapt2 on ARM64](docs/AAPT2_ARM64.md) | Building aapt2 natively for a linux-arm64 build host |
+| [Release notes v0.2.0](docs/RELEASE_NOTES_v0.2.0.md) | What's new in v0.2.0 |
+| [Release notes v0.1.0](docs/RELEASE_NOTES_v0.1.0.md) | First release (debug build) |
+
+---
+
+## Privacy
+
+Inference is fully on-device. EdgeDeck connects to the network only when you start it: browsing or
+downloading from Hugging Face, or checking for or downloading an update from GitHub Releases. Update
+checks run only on request, or automatically if you opt in. There is no telemetry, analytics or crash
+reporting. Chats, settings and models stay in app-private storage (`android:allowBackup="false"`).
+
+---
+
+## Contributing
+
+* **Bug reports and feature requests:** open an issue on
+  [GitHub Issues](https://github.com/notsogood1/EdgeDeck/issues).
+* **Device results are the most useful contribution right now.** If you have a Pixel 10, follow
+  [Pixel 10 install](docs/PIXEL10_INSTALL.md) and attach the outputs it asks for.
+* **Pull requests:** keep the project rules: LiteRT-LM is the only inference path, nothing is faked,
+  there is no automatic backend fallback, and the UI stays monochrome.
+
+## License
+
+No license file has been added to this repository yet. Third-party components keep their own licenses:
+LiteRT and LiteRT-LM are Apache-2.0, and the Gemma 4 E2B bundle is Apache-2.0 per its model card.

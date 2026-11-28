@@ -70,6 +70,9 @@ private val NoTpuTelemetry: StateFlow<TpuTelemetry?> = kotlinx.coroutines.flow.M
 /** Inspects .litertlm files with LiteRT-LM's ModelInfo (no engine load). */
 interface ModelInspector {
     suspend fun inspect(filePath: String): Result<ModelInspection>
+
+    /** [sourceName] = original file name, used only as a marked last-resort SoC hint. */
+    suspend fun inspect(filePath: String, sourceName: String?): Result<ModelInspection> = inspect(filePath)
 }
 
 /** Device facts and live telemetry from Android APIs. */

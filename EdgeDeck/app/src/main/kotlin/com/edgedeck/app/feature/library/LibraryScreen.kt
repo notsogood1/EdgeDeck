@@ -79,7 +79,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.edgedeck.app.feature.library.hf.HfBrowserTab
 import com.edgedeck.app.ui.components.BackendStatusPanel
+import com.edgedeck.app.ui.components.MonoSegmentedControl
 import com.edgedeck.app.ui.components.EdgeDeckTopBar
 import com.edgedeck.app.ui.components.backendDisplayName
 import com.edgedeck.app.ui.components.EmptyState
@@ -99,6 +101,9 @@ import java.util.Locale
 import org.koin.compose.viewmodel.koinViewModel
 
 private val IMPORT_MIME_TYPES = arrayOf("application/octet-stream", "*/*")
+
+/** Library tabs: models already in app storage, and the Hugging Face browser. */
+private enum class LibraryTab(val label: String) { ON_DEVICE("On device"), HUGGING_FACE("Hugging Face") }
 
 @Composable
 fun LibraryScreen(onOpenChat: (conversationId: String) -> Unit) {
@@ -126,14 +131,17 @@ fun LibraryScreen(onOpenChat: (conversationId: String) -> Unit) {
     var loadTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     var renameTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteTargetId by rememberSaveable { mutableStateOf<String?>(null) }
+    var tab by rememberSaveable { mutableStateOf(LibraryTab.ON_DEVICE) }
 
     Scaffold(
         topBar = {
             EdgeDeckTopBar(
                 title = "Library",
                 actions = {
-                    IconButton(onClick = launchImport, enabled = !importRunning) {
-                        Icon(Icons.Filled.FileOpen, contentDescription = "Import model")
+                    if (tab == LibraryTab.ON_DEVICE) {
+                        IconButton(onClick = launchImport, enabled = !importRunning) {
+                            Icon(Icons.Filled.FileOpen, contentDescription = "Import model")
+                        }
                     }
                 },
             )
@@ -142,56 +150,69 @@ fun LibraryScreen(onOpenChat: (conversationId: String) -> Unit) {
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { padding ->
-        val list = models
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item(key = "import") {
-                ImportCard(
-                    importUi = importUi,
-                    onImport = launchImport,
-                    onCancel = vm::cancelImport,
-                    onDismiss = vm::dismissImportResult,
-                )
-            }
-            when {
-                list == null -> item(key = "loading") {
-                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                }
-                list.isEmpty() -> item(key = "empty") {
-                    EmptyState(
-                        title = "No models in the library",
-                        body = "EdgeDeck ships no models. Copy a .litertlm model file to this phone " +
-                            "(for example into Downloads), then tap Import and pick it. The file is copied " +
-                            "into app storage, verified and inspected with LiteRT-LM.",
-                        action = {
-                            Button(onClick = launchImport, enabled = !importRunning) {
-                                Icon(Icons.Filled.FileOpen, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text("Import .litertlm")
-                            }
-                        },
-                    )
-                }
-                else -> {
-                    item(key = "device") { DeviceLine(device) }
-                    items(list, key = { it.entry.id }) { item ->
-                        ModelCard(
-                            item = item,
-                            engineState = engineState,
-                            isActive = activeModel?.id == item.entry.id,
-                            reinspecting = item.entry.id in reinspecting,
-                            onLoad = { loadTargetId = item.entry.id },
-                            onUnload = vm::unload,
-                            onStartChat = { vm.startChat(item.entry.id) },
-                            onRename = { renameTargetId = item.entry.id },
-                            onReinspect = { vm.reinspect(item.entry.id) },
-                            onDelete = { deleteTargetId = item.entry.id },
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            MonoSegmentedControl(
+                options = LibraryTab.entries,
+                selected = tab,
+                onSelect = { tab = it },
+                label = { it.label },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            )
+            if (tab == LibraryTab.HUGGING_FACE) {
+                HfBrowserTab(Modifier.fillMaxSize())
+            } else {
+                val list = models
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item(key = "import") {
+                        ImportCard(
+                            importUi = importUi,
+                            onImport = launchImport,
+                            onCancel = vm::cancelImport,
+                            onDismiss = vm::dismissImportResult,
                         )
+                    }
+                    when {
+                        list == null -> item(key = "loading") {
+                            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        }
+                        list.isEmpty() -> item(key = "empty") {
+                            EmptyState(
+                                title = "No models in the library",
+                                body = "EdgeDeck ships no models. Copy a .litertlm model file to this phone " +
+                                    "(for example into Downloads), then tap Import and pick it. The file is copied " +
+                                    "into app storage, verified and inspected with LiteRT-LM.",
+                                action = {
+                                    Button(onClick = launchImport, enabled = !importRunning) {
+                                        Icon(Icons.Filled.FileOpen, contentDescription = null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Import .litertlm")
+                                    }
+                                },
+                            )
+                        }
+                        else -> {
+                            item(key = "device") { DeviceLine(device) }
+                            items(list, key = { it.entry.id }) { item ->
+                                ModelCard(
+                                    item = item,
+                                    engineState = engineState,
+                                    isActive = activeModel?.id == item.entry.id,
+                                    reinspecting = item.entry.id in reinspecting,
+                                    onLoad = { loadTargetId = item.entry.id },
+                                    onUnload = vm::unload,
+                                    onStartChat = { vm.startChat(item.entry.id) },
+                                    onRename = { renameTargetId = item.entry.id },
+                                    onReinspect = { vm.reinspect(item.entry.id) },
+                                    onDelete = { deleteTargetId = item.entry.id },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -203,7 +224,7 @@ fun LibraryScreen(onOpenChat: (conversationId: String) -> Unit) {
     if (loadTarget != null) {
         LoadDialog(
             item = loadTarget,
-            preferred = settings?.preferredBackend,
+            preferred = loadTarget.loadPickerDefault(settings?.preferredBackend),
             backendStatus = backendStatus,
             engineModelId = engineModelId(engineState),
             onDismiss = { loadTargetId = null },
@@ -245,7 +266,7 @@ private fun ImportCard(importUi: ImportUi?, onImport: () -> Unit, onCancel: () -
     SectionCard(title = "Import") {
         Text(
             "Pick a .litertlm file with the system file picker. It is copied into app-private storage, " +
-                "hashed (SHA-256) and inspected with LiteRT-LM. Nothing is downloaded.",
+                "hashed (SHA-256) and inspected with LiteRT-LM. To download a model instead, use the Hugging Face tab.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -469,6 +490,7 @@ private fun InspectionRows(i: ModelInspection) {
     InfoRow("Backends", i.supportedBackends.joinToString(", ") { it.name }.ifEmpty { "None declared" })
     val npu = listOfNotNull(i.npuBrand, i.npuSocName).joinToString(" · ")
     InfoRow("NPU target", npu.ifEmpty { "None declared" })
+    i.npuSocSource?.let { InfoRow("NPU target source", it.label) }
     InfoRow("Min runtime", i.minRuntimeVersion ?: "Unavailable")
     InfoRow(
         "Thinking",

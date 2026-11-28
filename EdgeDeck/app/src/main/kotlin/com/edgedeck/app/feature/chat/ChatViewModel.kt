@@ -4,22 +4,32 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.edgedeck.app.session.SessionController
 import com.edgedeck.domain.AppSettings
+import com.edgedeck.domain.BackendKind
 import com.edgedeck.domain.BackendStatus
+import com.edgedeck.domain.CompatibilityChecker
 import com.edgedeck.domain.ChatMessage
 import com.edgedeck.domain.ChatRole
 import com.edgedeck.domain.Conversation
 import com.edgedeck.domain.ConversationRepository
+import com.edgedeck.domain.DeviceProbe
+import com.edgedeck.domain.DeviceProfile
 import com.edgedeck.domain.EngineState
 import com.edgedeck.domain.GenerationParams
 import com.edgedeck.domain.InferenceEngine
 import com.edgedeck.domain.ModelEntry
 import com.edgedeck.domain.ModelLibraryRepository
+import com.edgedeck.domain.ModelSettings
+import com.edgedeck.domain.ModelSettingsRepository
 import com.edgedeck.domain.PerformanceLogRepository
 import com.edgedeck.domain.SettingsRepository
+import com.edgedeck.domain.effectiveBackend
+import com.edgedeck.domain.effectiveParams
+import com.edgedeck.domain.effectiveSystemPrompt
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -32,6 +42,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -59,6 +71,9 @@ class ChatViewModel(
     private val perfLog: PerformanceLogRepository,
     private val engine: InferenceEngine,
     private val session: SessionController,
+    private val modelSettingsRepository: ModelSettingsRepository,
+    private val checker: CompatibilityChecker,
+    private val deviceProbe: DeviceProbe,
 ) : ViewModel() {
 
     internal var clock: () -> Long = { System.currentTimeMillis() }
@@ -104,6 +119,29 @@ class ChatViewModel(
     private val _events = Channel<ChatEvent>(Channel.BUFFERED)
     val events: Flow<ChatEvent> = _events.receiveAsFlow()
 
+    /** Per-model overrides (remembered backend, model default params / system prompt). */
+    val modelSettings: StateFlow<Map<String, ModelSettings>> =
+        modelSettingsRepository.all.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    private val deviceProfile: Result<DeviceProfile> by lazy { runCatching { deviceProbe.profile() } }
+
+    /** Compatibility of each library model with this device (for the switcher's verdicts). */
+    private val compatibility: StateFlow<Map<String, ModelCompatibility>> = library.models
+        .map { list -> list.associate { it.id to evaluate(it) } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** Rows of the model quick switcher. */
+    val switcherRows: StateFlow<List<SwitcherRow>> = combine(
+        library.models, compatibility, modelSettings, settingsRepository.settings,
+        combine(engine.state, current) { e, c -> e to c?.modelId },
+    ) { models, compat, perModel, global, (engineState, chatModelId) ->
+        buildSwitcherRows(models, compat, perModel, global.preferredBackend, engineState, chatModelId)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _switch = MutableStateFlow<SwitchUi>(SwitchUi.Idle)
+    val switchUi: StateFlow<SwitchUi> = _switch.asStateFlow()
+
     private var generationJob: Job? = null
     @Volatile private var stopRequested = false
 
@@ -130,14 +168,26 @@ class ChatViewModel(
         _events.trySend(ChatEvent.OpenConversation(id))
     }
 
+    /**
+     * New conversation. Its model is the open chat's model (if still in the library), else the loaded
+     * model, else the persisted selection; params and system prompt are that model's defaults.
+     */
     fun newChat() {
         viewModelScope.launch {
-            val s = settingsRepository.settings.first()
-            val modelId = (engine.state.value as? EngineState.Ready)?.modelId ?: session.activeModel.first()?.id
-            val created = conversations.create(modelId, s.defaultParams.validated(), s.defaultSystemPrompt)
-            selectedId.value = created.id
-            _events.send(ChatEvent.OpenConversation(created.id))
+            val libraryIds = library.models.first().map { it.id }.toSet()
+            val chatModel = current.value?.modelId?.takeIf { it in libraryIds }
+            val modelId = newChatModelId(chatModel, engine.state.value, session.activeModel.first()?.id)
+            createChat(modelId)
         }
+    }
+
+    private suspend fun createChat(modelId: String?): Conversation {
+        val s = settingsRepository.settings.first()
+        val perModel = modelId?.let { modelSettingsRepository.observe(it).first() }
+        val created = conversations.create(modelId, effectiveParams(s, perModel), effectiveSystemPrompt(s, perModel))
+        selectedId.value = created.id
+        _events.send(ChatEvent.OpenConversation(created.id))
+        return created
     }
 
     fun rename(id: String, title: String) {
@@ -175,15 +225,39 @@ class ChatViewModel(
         }
     }
 
-    /** Explicitly loads the conversation's own model with the preferred backend. Never switches backends on failure. */
+    /** Saves [params] / [systemPrompt] as the defaults for new chats with [modelId] (not this chat). */
+    fun saveModelDefaults(modelId: String, params: GenerationParams, systemPrompt: String) {
+        viewModelScope.launch {
+            modelSettingsRepository.update(modelId) { it.copy(params = params.validated(), systemPrompt = systemPrompt) }
+            _events.send(ChatEvent.Message("Saved as defaults for new chats with this model."))
+        }
+    }
+
+    /** Drops the model's own generation defaults; new chats use the global defaults from Settings again. */
+    fun resetModelDefaults(modelId: String) {
+        viewModelScope.launch {
+            modelSettingsRepository.update(modelId) { it.copy(params = null, systemPrompt = null) }
+            _events.send(ChatEvent.Message("Model defaults reset to the global defaults."))
+        }
+    }
+
+    /** Backend a plain "Load" uses for [modelId]: its remembered backend, else the global preference. */
+    fun loadBackendFor(modelId: String): BackendKind? {
+        val global = settings.value ?: return null
+        return effectiveBackend(global, modelSettings.value[modelId])
+    }
+
+    /**
+     * Explicitly loads the conversation's own model with its remembered backend (else the global
+     * preference). Never switches backends on failure.
+     */
     fun loadConversationModel() {
         val modelId = current.value?.modelId ?: return
         if (_loadInFlight.value) return
         _loadInFlight.value = true
         viewModelScope.launch {
             try {
-                val backend = settingsRepository.settings.first().preferredBackend
-                val result = session.loadModel(modelId, backend)
+                val result = session.loadModel(modelId, null)
                 if (result is EngineState.Failed) {
                     _events.send(ChatEvent.Message("Load failed on ${result.backend.name}: ${result.message}"))
                 }
@@ -191,6 +265,80 @@ class ChatViewModel(
                 _loadInFlight.value = false
             }
         }
+    }
+
+    // ---- Model quick switcher ----------------------------------------------------------
+
+    /**
+     * Unloads the current model and loads [modelId] with exactly [backend] (or only binds the chat if
+     * it is already Ready on that backend). On success the chat is bound per [target]; on failure the
+     * runtime's message is shown and nothing else is tried.
+     */
+    fun switchModel(modelId: String, backend: BackendKind?, target: SwitchTarget) {
+        val row = switcherRows.value.firstOrNull { it.entry.id == modelId }
+        val plan = planSwitch(row, backend, engine.state.value, _generating.value, _loadInFlight.value)
+        if (plan is SwitchPlan.Blocked) {
+            _events.trySend(ChatEvent.Message(plan.reason))
+            return
+        }
+        val chosen = backend!!
+        _loadInFlight.value = true
+        viewModelScope.launch {
+            try {
+                if (plan == SwitchPlan.Reload) {
+                    if (engine.state.value != EngineState.Idle) {
+                        _switch.value = SwitchUi.Unloading(modelId, chosen)
+                        session.unload()
+                    }
+                    _switch.value = SwitchUi.Loading(modelId, chosen)
+                    when (val result = session.loadModel(modelId, chosen)) {
+                        is EngineState.Ready -> Unit
+                        is EngineState.Failed -> {
+                            _switch.value = SwitchUi.Failed(modelId, result.backend, result.message)
+                            return@launch
+                        }
+                        else -> {
+                            _switch.value = SwitchUi.Failed(modelId, chosen, "The engine did not become ready (state: ${result::class.simpleName}).")
+                            return@launch
+                        }
+                    }
+                }
+                val conversationId = bindAfterSwitch(modelId, target)
+                _switch.value = SwitchUi.Succeeded(modelId, chosen, conversationId)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _switch.value = SwitchUi.Failed(modelId, chosen, t.message ?: t::class.java.simpleName)
+            } finally {
+                _loadInFlight.value = false
+            }
+        }
+    }
+
+    /** Clears a finished switch result (when the sheet is closed or reopened). */
+    fun clearSwitchResult() {
+        _switch.update { if (it is SwitchUi.Succeeded || it is SwitchUi.Failed) SwitchUi.Idle else it }
+    }
+
+    private suspend fun bindAfterSwitch(modelId: String, target: SwitchTarget): String? {
+        val id = selectedId.value
+        val existing = id?.let { conversations.observe(it).first() }
+        return if (target == SwitchTarget.THIS_CHAT && existing != null) {
+            if (existing.modelId != modelId) conversations.upsert(existing.copy(modelId = modelId))
+            existing.id
+        } else {
+            createChat(modelId).id
+        }
+    }
+
+    private fun evaluate(entry: ModelEntry): ModelCompatibility {
+        val profile = deviceProfile.getOrElse { e ->
+            return ModelCompatibility(null, "Device probe failed: ${e.message ?: e::class.java.simpleName}")
+        }
+        return runCatching { checker.evaluate(entry, profile) }.fold(
+            onSuccess = { ModelCompatibility(it, null) },
+            onFailure = { ModelCompatibility(null, "Compatibility check failed: ${it.message ?: it::class.java.simpleName}") },
+        )
     }
 
     /** Explicitly re-assigns this conversation to the model that is currently loaded. */

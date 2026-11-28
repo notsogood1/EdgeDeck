@@ -1,50 +1,123 @@
-# Build & test results (2026-11-27, Raspberry Pi 4 build host)
+# Test results
 
-Command: `./gradlew assembleDebug :domain:test testDebugUnitTest --continue`
-Result: **BUILD SUCCESSFUL** — **150 unit tests, 0 failures, 0 errors, 0 skipped.**
+[← Back to README](../README.md)
+
+Build and unit test results for EdgeDeck v0.2.0 on the Raspberry Pi 4 build host, plus what was not run.
+All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, no device.
+
+---
+
+## Summary
+
+| Item | Result |
+| :--- | :--- |
+| Date | 2026-11-28 |
+| Command | `./gradlew assembleRelease assembleDebug :domain:test testDebugUnitTest --continue` |
+| Result | **BUILD SUCCESSFUL** — **278 unit tests, 0 failures, 0 errors, 0 skipped** |
+
+
+---
 
 ## APK
-- `~/edgedeck/EdgeDeck-debug.apk` (copy of `EdgeDeck/app/build/outputs/apk/debug/app-debug.apk`)
-- 90,247,813 bytes, sha256 `7834e45169b38f46f4e119747312b4020838ada03640e3c6700ed8cf8c16b38d`
-- `com.edgedeck.app.debug` 0.1.0 (1), minSdk 31, targetSdk 37, compileSdk 37.2, arm64-v8a only
-- Signed with the debug key, APK Signature Scheme v2 (`apksigner verify`: Verifies)
-- Native libs: `libLiteRt.so` (LiteRT 2.4.0), `liblitertlm_jni.so` (LiteRT-LM 0.20.0), `liblitert_jni.so`,
-  `libLiteRtClGlAccelerator.so` (GPU), `libLiteRtDispatch_GoogleTensor.so` + `libLiteRtCompilerPlugin_google_tensor.so` (Tensor 2.4.0)
-- Permissions: none requested by EdgeDeck; only AndroidX's signature-level `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. No INTERNET.
-- Optional native libs declared: `libOpenCL.so`, `libedgetpu_util.so`, `libedgetpu_litert.so` (+ vendor entries merged from LiteRT).
 
-## Unit tests (JUnit4, JVM; no Robolectric, no device)
+| Property | Value |
+| :--- | :--- |
+| Package | `com.edgedeck.app` 0.2.0 (versionCode 2) |
+| SDK levels | minSdk 31, targetSdk 37, compileSdk 37.2 |
+| ABI | `arm64-v8a` only |
+| Signing | Release key, APK Signature Scheme v2 + v3 |
+| Native libs | `libLiteRt.so` (LiteRT 2.4.0), `liblitertlm_jni.so` (LiteRT-LM 0.20.0), `liblitert_jni.so`, `libLiteRtClGlAccelerator.so` (GPU), `libLiteRtDispatch_GoogleTensor.so` + `libLiteRtCompilerPlugin_google_tensor.so` (Tensor 2.4.0) |
+| Permissions | `INTERNET` (user-initiated Hugging Face / GitHub actions only), `REQUEST_INSTALL_PACKAGES` (in-app updates), plus AndroidX's signature-level `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` |
+| Optional native libs | `libOpenCL.so`, `libedgetpu_util.so`, `libedgetpu_litert.so` (+ vendor entries merged from LiteRT) |
+
+| Property | Value |
+| :--- | :--- |
+| File | `EdgeDeck-v0.2.0.apk` (release build) |
+| Size | 69,233,835 bytes |
+| SHA-256 | `97f8ac34ea0afc42e0e8c6cd2037bb0167efd1ab7b190c73b02b9dc43be3ba52` |
+| Signing certificate SHA-256 | `ec36495d9802860840d5039eca5ef7cd2c2105cba7a7250317a374ec63a7d483` (CN=EdgeDeck, O=EdgeDeck) |
+| `apksigner verify` | Verifies (APK Signature Scheme v3; v2 not required at minSdk 31) |
+
+
+---
+
+## Unit tests
+
 | Module | Class | Tests |
-|---|---|---|
+| :--- | :--- | ---: |
+| domain | BackendStatusRulesTest | 9 |
 | domain | DefaultCompatibilityCheckerTest | 16 |
-| domain | BackendStatusRulesTest (ladder, ERROR, NPU telemetry ≠ TPU proof, physical verification) | 9 |
+| domain | ModelSettingsTest | 7 |
 | domain | VersionsTest | 4 |
-| data | ModelImporterTest (progress, SHA-256, cancel cleanup, extension, space, duplicates, inspector failure) | 10 |
-| data | DataStoreModelLibraryRepositoryTest | 6 |
-| data | LibraryRecoveryTest (partials removed, orphans adopted, duplicates dropped) | 2 |
-| data | JsonStoreSerializerTest | 5 |
+| data | ApkDownloaderTest | 4 |
 | data | DataStoreConversationRepositoryTest | 4 |
-| data | SimpleRepositoriesTest (settings, session, perf-log cap) | 4 |
-| inference | GenerationLogicTest (history mapping, chunk accumulation, stats, BenchmarkInfo marks, TPU hook parsing, textproto) | 14 |
-| app | ChatLogicTest | 12 |
-| app | ChatViewModelTest (streaming, stop, stop timeout, errors without fake text, send refused when not ready) | 7 |
-| app | LibraryViewModelTest (import progress/cancel/failure, backend picker rules) | 11 |
-| app | SessionControllerTest (explicit backend, **failure never retried on another backend**, null≠0) | 8 |
-| app | HomeStateTest | 9 |
-| app | PerformanceStateTest | 5 |
+| data | DataStoreModelLibraryRepositoryTest | 6 |
+| data | DataStoreModelSettingsRepositoryTest | 5 |
+| data | GitHubReleasesTest | 7 |
+| data | HfApiParsingTest | 8 |
+| data | HfFileDownloaderTest | 15 |
+| data | ImportDownloadedTest | 5 |
+| data | JsonStoreSerializerTest | 5 |
+| data | LibraryRecoveryTest | 2 |
+| data | ModelImporterTest | 10 |
+| data | SimpleRepositoriesTest | 4 |
+| data | UpdateRulesTest | 28 |
+| inference | GenerationLogicTest | 14 |
+| inference | LiteRtLmBundleReaderTest | 6 |
 | app | BackendStatusTextTest | 5 |
-| app | MetricsTest (Unavailable never 0, TPU/phase lines, sources) | 7 |
+| app | ChatLogicTest | 12 |
+| app | ChatModelSwitchTest | 8 |
+| app | ChatViewModelTest | 7 |
 | app | FormatTest | 7 |
-| app | SettingsOptionsTest | 4 |
+| app | HfBrowserLogicTest | 7 |
+| app | HfBrowserViewModelTest | 5 |
+| app | HomeStateTest | 9 |
+| app | LibraryModelSettingsTest | 5 |
+| app | LibraryViewModelTest | 11 |
+| app | MetricsTest | 7 |
+| app | ModelSwitcherLogicTest | 7 |
 | app | NavRoutesTest | 1 |
+| app | PerformanceStateTest | 5 |
+| app | SessionControllerTest | 15 |
+| app | SettingsOptionsTest | 4 |
+| app | UpdateFormattingTest | 4 |
+| **Total** | | **278** |
 
-Earlier separate runs: domain/data/inference also passed against LiteRT-LM 0.18.1 before the 0.20.0 upgrade.
+`LiteRtLmBundleReaderTest.officialTensorG5BundleCarriesStamp` ran against the real 3.2 GB Tensor_G5 bundle on the build host (not skipped): `LiteRtStamp` = Google / Tensor_G5.
+
+
+---
 
 ## aapt2 (native, linux-arm64)
-`smoketest/run.sh`: compile, link (binary + proto) against android-37.0, dump badging/resources/xmltree,
-daemon mode — all pass (`toolchain/aapt2-build/smoketest.log`). AGP 9.5.3 used it for the full build.
+
+`smoketest/run.sh`: compile, link (binary + proto) against android-37.0, dump badging/resources/xmltree and daemon
+mode all pass (`toolchain/aapt2-build/smoketest.log`). AGP 9.5.3 uses it for the full build. See
+[aapt2 on ARM64](AAPT2_ARM64.md).
+
+---
 
 ## Not run
-- Instrumented/UI tests on a device or emulator: none available (no Pixel 10 attached; no arm64 emulator images run on this host).
-- CPU / GPU / TPU inference, `.litertlm` import on device, TPU failure/no-fallback on device, telemetry on device:
-  **not executed** — see PIXEL10_INSTALL.md for the exact steps. No inference result or metric in these docs comes from a device.
+
+| Area | Status |
+| :--- | :--- |
+| Instrumented/UI tests | None: no Pixel 10 attached, and no arm64 emulator images run on this host |
+| CPU / GPU / TPU inference on device | **Not executed** |
+| `.litertlm` import, Hugging Face download and in-app update on device | **Not executed** |
+| TPU failure/no-fallback and telemetry on device | **Not executed** |
+
+No inference result or metric in these docs comes from a device. The steps to collect them are in
+[Pixel 10 install](PIXEL10_INSTALL.md).
+
+---
+
+## Previous: v0.1.0 (2026-11-27)
+
+| Item | Result |
+| :--- | :--- |
+| Command | `./gradlew assembleDebug :domain:test testDebugUnitTest --continue` |
+| Result | **BUILD SUCCESSFUL** — 150 unit tests, 0 failures, 0 errors, 0 skipped |
+| APK | `EdgeDeck-debug.apk`, `com.edgedeck.app.debug` 0.1.0 (1), 90,247,813 bytes, debug key (v2), no `INTERNET` permission |
+| SHA-256 | `7834e45169b38f46f4e119747312b4020838ada03640e3c6700ed8cf8c16b38d` |
+| Earlier runs | domain/data/inference also passed against LiteRT-LM 0.18.1 before the 0.20.0 upgrade |
+
+[← Back to README](../README.md)

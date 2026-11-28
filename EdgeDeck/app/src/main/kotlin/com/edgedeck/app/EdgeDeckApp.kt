@@ -6,6 +6,12 @@ import com.edgedeck.app.di.appModule
 import com.edgedeck.app.feature.libraryChatModule
 import com.edgedeck.data.di.dataModule
 import com.edgedeck.data.library.DataStoreModelLibraryRepository
+import com.edgedeck.data.modelsettings.modelSettingsModule
+import com.edgedeck.data.update.UpdateManager
+import com.edgedeck.data.update.updateModule
+import com.edgedeck.data.hf.huggingFaceModule
+import com.edgedeck.app.feature.library.hf.huggingFaceUiModule
+import com.edgedeck.app.feature.update.updateUiModule
 import com.edgedeck.domain.ModelLibraryRepository
 import com.edgedeck.inference.di.inferenceModule
 import kotlinx.coroutines.CoroutineScope
@@ -23,8 +29,10 @@ class EdgeDeckApp : Application() {
         super.onCreate()
         startKoin {
             androidContext(this@EdgeDeckApp)
-            modules(dataModule, inferenceModule, appModule, libraryChatModule)
+            modules(dataModule, modelSettingsModule, inferenceModule, appModule, libraryChatModule, updateModule, updateUiModule, huggingFaceModule, huggingFaceUiModule)
         }
+        // Update check at launch only if the user opted in (no-op otherwise).
+        get<UpdateManager>().checkOnLaunchIfEnabled()
         // Library recovery: remove partial imports from a killed process, re-adopt orphaned model files.
         val library = get<ModelLibraryRepository>() as? DataStoreModelLibraryRepository
         if (library != null) {

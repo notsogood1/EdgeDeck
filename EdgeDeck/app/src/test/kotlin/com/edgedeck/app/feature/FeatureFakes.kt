@@ -54,11 +54,20 @@ class TestEngine : InferenceEngine {
     var stopCalls = 0
     var onStop: () -> Unit = {}
     var generationCancelled = false
+    val loads = mutableListOf<Pair<String, BackendKind>>()
+    var unloads = 0
+    /** Result of the next loads; defaults to Ready on the requested backend. */
+    var loadResult: (ModelEntry, BackendKind) -> EngineState = { model, backend ->
+        EngineState.Ready(model.id, backend, 10L, Metric.Unavailable("test"))
+    }
 
-    override suspend fun load(model: ModelEntry, backend: BackendKind, settings: AppSettings): EngineState =
-        EngineState.Ready(model.id, backend, 10L, Metric.Unavailable("test")).also { state.value = it }
+    override suspend fun load(model: ModelEntry, backend: BackendKind, settings: AppSettings): EngineState {
+        loads += model.id to backend
+        return loadResult(model, backend).also { state.value = it }
+    }
 
     override suspend fun unload() {
+        unloads++
         state.value = EngineState.Idle
     }
 

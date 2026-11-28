@@ -85,37 +85,38 @@ class BackendStatusRulesTest {
         assertNull(status(BackendKind.CPU, errors = mapOf(BackendKind.GPU to "oom")).error)
     }
 
-    @Test fun physicalVerificationNpu() {
+    @Test fun ladderTopsOutAtTelemetryConfirmedWithTpuHooksAsDetail() {
         val ready = EngineState.Ready("m1", BackendKind.NPU, 100, Metric.Unavailable("n/a"))
         val t = listOf(TelemetryConfirmation("m1", BackendKind.NPU, 10, 20.0))
         val a = listOf(InferenceActivity("m1", BackendKind.NPU))
         val tpu = listOf(TpuTelemetry("m1", 105.0, 20.681, 0L))
 
         val noTpu = status(BackendKind.NPU, model = npuModel, state = ready, telemetry = t, activity = a)
-        assertTrue(noTpu.physicallyVerified is Evidence.No)
         assertEquals(BackendState.TELEMETRY_CONFIRMED, noTpu.state)
+        val noTpuEv = noTpu.telemetryConfirmed
+        assertTrue(noTpuEv is Evidence.Yes && "No Google Tensor TPU hook metrics" in noTpuEv.detail)
 
-        val ok = status(BackendKind.NPU, model = npuModel, state = ready, telemetry = t, activity = a, tpu = tpu)
-        assertTrue(ok.physicallyVerified is Evidence.Yes)
-        assertEquals(BackendState.PHYSICALLY_VERIFIED, ok.state)
+        val withTpu = status(BackendKind.NPU, model = npuModel, state = ready, telemetry = t, activity = a, tpu = tpu)
+        assertEquals(BackendState.TELEMETRY_CONFIRMED, withTpu.state)
+        val ev = withTpu.telemetryConfirmed
+        assertTrue(ev is Evidence.Yes && "105.0 us" in ev.detail && "20.681 uJ" in ev.detail)
 
-        val emptyTpu = status(BackendKind.NPU, model = npuModel, telemetry = t, tpu = listOf(TpuTelemetry("m1", null, null, 0L)))
-        assertTrue(emptyTpu.physicallyVerified is Evidence.No)
+        // Hook dumps for another model or without values are not quoted.
+        val other = status(BackendKind.NPU, model = npuModel, state = ready, telemetry = t, tpu = listOf(TpuTelemetry("x", 1.0, 1.0, 0L)))
+        assertTrue("No Google Tensor TPU hook metrics" in other.telemetryConfirmed.detail)
+        val empty = status(BackendKind.NPU, model = npuModel, state = ready, telemetry = t, tpu = listOf(TpuTelemetry("m1", null, null, 0L)))
+        assertTrue("No Google Tensor TPU hook metrics" in empty.telemetryConfirmed.detail)
 
-        val wrongDevice = status(BackendKind.NPU, model = npuModel, device = device(socModel = "Tensor G4"), telemetry = t, tpu = tpu)
-        val ev = wrongDevice.physicallyVerified
-        assertTrue(ev is Evidence.No && "Pixel 10" in ev.detail)
-
-        assertTrue(status(BackendKind.NPU, model = npuModel, tpu = tpu).physicallyVerified is Evidence.No)
+        // Hook metrics alone never confirm telemetry.
+        assertTrue(status(BackendKind.NPU, model = npuModel, tpu = tpu).telemetryConfirmed is Evidence.No)
     }
 
-    @Test fun physicalVerificationCpuGpu() {
-        val t = listOf(TelemetryConfirmation("m1", BackendKind.CPU, 10, 20.0))
-        val noTarget = status(BackendKind.CPU, telemetry = t).physicallyVerified
-        assertTrue(noTarget is Evidence.No && "No physical target" in noTarget.detail)
-        val withTarget = entry(inspection(backends = listOf(BackendKind.CPU, BackendKind.NPU), soc = "Tensor_G5"))
-        assertTrue(status(BackendKind.CPU, model = withTarget, telemetry = t).physicallyVerified is Evidence.Yes)
-        assertTrue(status(BackendKind.CPU, model = withTarget).physicallyVerified is Evidence.No)
-        assertTrue(status(BackendKind.CPU, model = withTarget, telemetry = t, device = device(socManufacturer = "QTI", socModel = "SM8650")).physicallyVerified is Evidence.No)
+    @Test fun ladderOrder() {
+        assertEquals(
+            listOf("Unavailable", "Available", "Supported", "Initialized", "Inference active", "Telemetry confirmed", "Error"),
+            BackendState.entries.map { it.label },
+        )
+        val cpuTelemetry = listOf(TelemetryConfirmation("m1", BackendKind.CPU, 10, 20.0))
+        assertEquals(BackendState.TELEMETRY_CONFIRMED, status(BackendKind.CPU, telemetry = cpuTelemetry).state)
     }
 }

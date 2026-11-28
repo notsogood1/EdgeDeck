@@ -2,7 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Local-first: intentionally NO android.permission.INTERNET. -->
+    <!-- Local-first: inference is fully on-device; no telemetry. INTERNET is used ONLY for
+         user-initiated actions: browsing/downloading models from Hugging Face and checking/
+         downloading EdgeDeck updates from GitHub Releases. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- In-app updates: hand the downloaded, verified APK to the system installer. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- androidx.work (pulled in by com.google.ai.edge.litert:litert-api) merges these; EdgeDeck
          schedules no background work, so they are removed. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
@@ -24,6 +29,17 @@
         <uses-native-library
             android:name="libOpenCL.so"
             android:required="false" />
+
+        <!-- Serves downloaded update APKs (filesDir/updates) to the system package installer. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
 
         <activity
             android:name=".MainActivity"

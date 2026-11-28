@@ -22,10 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
@@ -49,25 +46,21 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,7 +72,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -95,9 +87,10 @@ import com.edgedeck.domain.ChatMessage
 import com.edgedeck.domain.ChatRole
 import com.edgedeck.domain.Conversation
 import com.edgedeck.domain.EngineState
-import com.edgedeck.domain.GenerationParams
+import com.edgedeck.domain.effectiveBackend
+import com.edgedeck.domain.effectiveParams
+import com.edgedeck.domain.effectiveSystemPrompt
 import java.util.Locale
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -117,6 +110,9 @@ fun ChatScreen(conversationId: String?, onConversationChange: (String) -> Unit) 
     val resolved by vm.resolved.collectAsStateWithLifecycle()
     val loadInFlight by vm.loadInFlight.collectAsStateWithLifecycle()
     val backendStatus by vm.backendStatus.collectAsStateWithLifecycle()
+    val switcherRows by vm.switcherRows.collectAsStateWithLifecycle()
+    val switchUi by vm.switchUi.collectAsStateWithLifecycle()
+    val modelSettings by vm.modelSettings.collectAsStateWithLifecycle()
 
     val snackbar = remember { SnackbarHostState() }
     val onChange by rememberUpdatedState(onConversationChange)
@@ -134,6 +130,7 @@ fun ChatScreen(conversationId: String?, onConversationChange: (String) -> Unit) 
     var renameId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
     var showParams by rememberSaveable { mutableStateOf(false) }
+    var showSwitcher by rememberSaveable { mutableStateOf(false) }
 
     val modelName: (String?) -> String? = { id -> id?.let { mid -> models?.firstOrNull { it.id == mid }?.displayName ?: mid } }
 
@@ -166,6 +163,13 @@ fun ChatScreen(conversationId: String?, onConversationChange: (String) -> Unit) 
                         }
                     },
                     actions = {
+                        ModelChipButton(
+                            chip = modelChip(engineState, backendStatus) { modelName(it) ?: it },
+                            onClick = {
+                                vm.clearSwitchResult()
+                                showSwitcher = true
+                            },
+                        )
                         IconButton(onClick = { showParams = true }, enabled = current != null && !generating) {
                             Icon(Icons.Filled.Tune, contentDescription = "Generation parameters")
                         }
@@ -187,7 +191,7 @@ fun ChatScreen(conversationId: String?, onConversationChange: (String) -> Unit) 
                     engineState = engineState,
                     engineBackendStatus = engineState.backendOrNull()?.let { b -> backendStatus.firstOrNull { it.kind == b } },
                     modelName = { modelName(it) ?: it },
-                    preferredBackend = settings?.preferredBackend,
+                    loadBackend = { id -> settings?.let { effectiveBackend(it, modelSettings[id]) } },
                     loadInFlight = loadInFlight,
                     generating = generating,
                     onLoad = vm::loadConversationModel,
@@ -262,20 +266,62 @@ fun ChatScreen(conversationId: String?, onConversationChange: (String) -> Unit) 
     }
     val paramsTarget = current
     if (showParams && paramsTarget != null) {
-        val inspection = paramsTarget.modelId?.let { id -> models?.firstOrNull { it.id == id }?.inspection }
+        val chatModelId = paramsTarget.modelId
+        val inspection = chatModelId?.let { id -> models?.firstOrNull { it.id == id }?.inspection }
+        val global = settings
+        val perModel = chatModelId?.let { modelSettings[it] }
+        val canEditModelDefaults = chatModelId != null && global != null
         ParamsSheet(
             conversation = paramsTarget,
-            modelDefaults = inspection?.let { i ->
+            modelName = chatModelId?.let { modelName(it) },
+            modelFileDefaults = inspection?.let { i ->
                 listOfNotNull(
                     i.defaultTemperature?.let { "temperature %.2f".format(Locale.ROOT, it) },
                     i.defaultTopK?.let { "top-K $it" },
                     i.defaultTopP?.let { "top-P %.2f".format(Locale.ROOT, it) },
                 ).joinToString(", ").ifEmpty { null }
             },
+            modelDefaultParams = global?.let { effectiveParams(it, perModel) } ?: paramsTarget.params,
+            modelDefaultPrompt = global?.let { effectiveSystemPrompt(it, perModel) } ?: paramsTarget.systemPrompt,
+            modelDefaultsSource = modelDefaultsSource(perModel),
             onDismiss = { showParams = false },
-            onSave = { params, system ->
+            onSaveChat = { params, system ->
                 vm.saveParams(params, system)
                 showParams = false
+            },
+            onSaveModelDefaults = if (canEditModelDefaults) {
+                { params, system -> vm.saveModelDefaults(chatModelId!!, params, system) }
+            } else {
+                null
+            },
+            onResetModelDefaults = if (canEditModelDefaults) {
+                { vm.resetModelDefaults(chatModelId!!) }
+            } else {
+                null
+            },
+        )
+    }
+    LaunchedEffect(switchUi) {
+        val done = switchUi as? SwitchUi.Succeeded ?: return@LaunchedEffect
+        showSwitcher = false
+        vm.clearSwitchResult()
+        scope.launch {
+            snackbar.showSnackbar("Now using ${modelName(done.modelId) ?: done.modelId} on ${backendDisplayName(done.backend)}.")
+        }
+    }
+    if (showSwitcher) {
+        ModelSwitcherSheet(
+            rows = switcherRows,
+            engineState = engineState,
+            switchUi = switchUi,
+            hasConversation = current != null,
+            generating = generating,
+            loadInFlight = loadInFlight,
+            modelName = { modelName(it) ?: it },
+            onSwitch = vm::switchModel,
+            onDismiss = {
+                showSwitcher = false
+                vm.clearSwitchResult()
             },
         )
     }
@@ -369,7 +415,7 @@ private fun EngineBanner(
     engineState: EngineState,
     engineBackendStatus: BackendStatus?,
     modelName: (String) -> String,
-    preferredBackend: BackendKind?,
+    loadBackend: (String) -> BackendKind?,
     loadInFlight: Boolean,
     generating: Boolean,
     onLoad: () -> Unit,
@@ -387,7 +433,7 @@ private fun EngineBanner(
         }
         return
     }
-    val backendLabel = preferredBackend?.name ?: "preferred backend"
+    val backendLabel: (String) -> String = { id -> loadBackend(id)?.let(::shortBackendName) ?: "the preferred backend" }
     val loadingAny = engineState is EngineState.Loading
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -412,9 +458,9 @@ private fun EngineBanner(
             }
             val actions: List<Pair<String, () -> Unit>> = when (banner) {
                 is ChatBanner.NotReady ->
-                    if (loadingAny) emptyList() else listOf("Load ${modelName(banner.modelId)} on $backendLabel" to onLoad)
+                    if (loadingAny) emptyList() else listOf("Load ${modelName(banner.modelId)} on ${backendLabel(banner.modelId)}" to onLoad)
                 is ChatBanner.Mismatch -> buildList {
-                    if (!loadingAny) add("Load ${modelName(banner.modelId)} on $backendLabel" to onLoad)
+                    if (!loadingAny) add("Load ${modelName(banner.modelId)} on ${backendLabel(banner.modelId)}" to onLoad)
                     if (!generating) add("Use ${modelName(banner.loaded.modelId)} for this chat" to onUseLoaded)
                 }
                 is ChatBanner.ModelMissing ->
@@ -441,21 +487,13 @@ private fun EngineBanner(
     }
 }
 
-private fun describeEngine(state: EngineState, modelName: (String) -> String): String = when (state) {
-    EngineState.Idle -> "No model is loaded."
-    is EngineState.Loading -> "Loading ${modelName(state.modelId)} on ${backendDisplayName(state.backend)}…"
-    is EngineState.Ready -> "Ready: ${modelName(state.modelId)} on ${backendDisplayName(state.backend)}."
-    is EngineState.Failed -> "Loading ${modelName(state.modelId)} on ${backendDisplayName(state.backend)} failed: ${state.message}. " +
-        "No other backend was tried."
-}
-
 private fun bannerText(banner: ChatBanner, state: EngineState, modelName: (String) -> String): String = when (banner) {
     ChatBanner.None -> ""
-    ChatBanner.NoModel -> "${describeEngine(state, modelName)} Load a model in Library; a new chat uses the loaded model."
+    ChatBanner.NoModel -> "${engineStateText(state, modelName)} Load a model in Library; a new chat uses the loaded model."
     is ChatBanner.WillUseLoaded -> "This chat has no model yet. It will use ${modelName(banner.loadedModelId)} " +
         "(loaded) when you send."
     is ChatBanner.ModelMissing -> "This chat's model (${banner.modelId}) is no longer in the library."
-    is ChatBanner.NotReady -> "${describeEngine(state, modelName)} This chat uses ${modelName(banner.modelId)}."
+    is ChatBanner.NotReady -> "${engineStateText(state, modelName)} This chat uses ${modelName(banner.modelId)}."
     is ChatBanner.Mismatch -> "Loaded: ${modelName(banner.loaded.modelId)} on ${backendDisplayName(banner.loaded.backend)}. " +
         "This chat uses ${modelName(banner.modelId)}."
 }
@@ -644,124 +682,4 @@ private fun RenameConversationDialog(initial: String, onDismiss: () -> Unit, onC
         confirmButton = { TextButton(onClick = { onConfirm(title) }, enabled = title.isNotBlank()) { Text("Rename") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
-}
-
-@Composable
-private fun ParamsSheet(
-    conversation: Conversation,
-    modelDefaults: String?,
-    onDismiss: () -> Unit,
-    onSave: (GenerationParams, String) -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val p = conversation.params
-    var temperature by rememberSaveable(conversation.id) { mutableFloatStateOf(p.temperature.toFloat()) }
-    var topP by rememberSaveable(conversation.id) { mutableFloatStateOf(p.topP.toFloat()) }
-    var topKText by rememberSaveable(conversation.id) { mutableStateOf(p.topK.toString()) }
-    var seedText by rememberSaveable(conversation.id) { mutableStateOf(p.seed.toString()) }
-    var maxTokensText by rememberSaveable(conversation.id) { mutableStateOf(p.maxOutputTokens?.toString() ?: "") }
-    var systemPrompt by rememberSaveable(conversation.id) { mutableStateOf(conversation.systemPrompt) }
-
-    val topK = parseTopK(topKText)
-    val seed = seedText.trim().toIntOrNull()
-    val maxTokens = parseMaxOutputTokens(maxTokensText)
-    val valid = topK != null && seed != null && maxTokens != null
-
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-        ) {
-            Text("Generation parameters", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Saved on this conversation. Changing them makes the engine rebuild the native conversation " +
-                    "from this chat's history on the next message.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            modelDefaults?.let {
-                Spacer(Modifier.size(4.dp))
-                Text(
-                    "Model file defaults: $it",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.size(12.dp))
-
-            Text("Temperature  %.2f".format(Locale.ROOT, temperature), style = MaterialTheme.typography.labelLarge)
-            Slider(
-                value = temperature,
-                onValueChange = { temperature = (it * 20f).roundToInt() / 20f },
-                valueRange = 0f..2f,
-                steps = 39,
-            )
-            Text("Top-P  %.2f".format(Locale.ROOT, topP), style = MaterialTheme.typography.labelLarge)
-            Slider(
-                value = topP,
-                onValueChange = { topP = (it * 20f).roundToInt() / 20f },
-                valueRange = 0f..1f,
-                steps = 19,
-            )
-            OutlinedTextField(
-                value = topKText,
-                onValueChange = { topKText = it },
-                label = { Text("Top-K (1–1000)") },
-                isError = topK == null,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.size(8.dp))
-            OutlinedTextField(
-                value = seedText,
-                onValueChange = { seedText = it },
-                label = { Text("Seed") },
-                isError = seed == null,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.size(8.dp))
-            OutlinedTextField(
-                value = maxTokensText,
-                onValueChange = { maxTokensText = it },
-                label = { Text("Max output tokens") },
-                supportingText = { Text("Blank = runtime default (1–32768)") },
-                isError = maxTokens == null,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.size(8.dp))
-            OutlinedTextField(
-                value = systemPrompt,
-                onValueChange = { systemPrompt = it },
-                label = { Text("System prompt") },
-                minLines = 3,
-                maxLines = 8,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.size(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-                Button(
-                    enabled = valid,
-                    onClick = {
-                        val params = GenerationParams(
-                            temperature = (temperature * 100f).roundToInt() / 100.0,
-                            topK = topK!!,
-                            topP = (topP * 100f).roundToInt() / 100.0,
-                            seed = seed!!,
-                            maxOutputTokens = maxTokens!!.value,
-                        ).validated()
-                        onSave(params, systemPrompt)
-                    },
-                ) { Text("Save") }
-            }
-            Spacer(Modifier.size(16.dp))
-        }
-    }
 }

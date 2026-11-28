@@ -14,7 +14,10 @@ import com.edgedeck.domain.DeviceProfile
 import com.edgedeck.domain.EngineState
 import com.edgedeck.domain.ModelEntry
 import com.edgedeck.domain.ModelLibraryRepository
+import com.edgedeck.domain.ModelSettingsRepository
 import com.edgedeck.domain.SettingsRepository
+import com.edgedeck.domain.effectiveParams
+import com.edgedeck.domain.effectiveSystemPrompt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -38,9 +42,22 @@ data class ModelItem(
     val report: CompatibilityReport?,
     /** Why [report] is missing (device probe or checker threw). */
     val reportError: String?,
+    /** Backend remembered after the last successful explicit load of this model (null = none). */
+    val rememberedBackend: BackendKind? = null,
 ) {
     val backendChoices: List<BackendChoice> get() = backendChoices(report)
+
+    /** Initial selection for the Load picker: remembered backend, else [globalPreferred], else first usable. */
+    fun loadPickerDefault(globalPreferred: BackendKind?): BackendKind? =
+        rememberedBackendChoice(backendChoices, rememberedBackend, globalPreferred)
 }
+
+/**
+ * Picker default: [remembered] if that choice is enabled, else [preferred] if enabled, else the first
+ * enabled choice, else null. Only a UI preselection; loading always uses exactly what the user picks.
+ */
+fun rememberedBackendChoice(choices: List<BackendChoice>, remembered: BackendKind?, preferred: BackendKind?): BackendKind? =
+    choices.firstOrNull { it.kind == remembered && it.enabled }?.kind ?: defaultBackendChoice(choices, preferred)
 
 class LibraryViewModel(
     private val library: ModelLibraryRepository,
@@ -49,6 +66,7 @@ class LibraryViewModel(
     private val checker: CompatibilityChecker,
     private val deviceProbe: DeviceProbe,
     private val session: SessionController,
+    private val modelSettings: ModelSettingsRepository,
 ) : ViewModel() {
 
     private val deviceProfile: Result<DeviceProfile> by lazy { runCatching { deviceProbe.profile() } }
@@ -63,6 +81,9 @@ class LibraryViewModel(
     val models: StateFlow<List<ModelItem>?> = library.models
         .map { list -> list.sortedByDescending { it.importedAtEpochMs }.map(::evaluate) }
         .flowOn(Dispatchers.Default)
+        .combine(modelSettings.all) { items, perModel ->
+            items.map { it.copy(rememberedBackend = perModel[it.entry.id]?.backend) }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val engineState: StateFlow<EngineState> = session.engineState
@@ -141,7 +162,10 @@ class LibraryViewModel(
 
     // ---- Engine -------------------------------------------------------------------------
 
-    /** Loads with exactly [backend]. A failure is reported as-is; no other backend is tried. */
+    /**
+     * Loads with exactly [backend]. A failure is reported as-is; no other backend is tried. On success
+     * the SessionController remembers [backend] for this model (the picker's next default).
+     */
     fun load(modelId: String, backend: BackendKind) {
         viewModelScope.launch {
             val result = session.loadModel(modelId, backend)
@@ -157,10 +181,12 @@ class LibraryViewModel(
 
     // ---- Entries ------------------------------------------------------------------------
 
+    /** New conversation with the model's own defaults (per-model settings over the global ones). */
     fun startChat(modelId: String) {
         viewModelScope.launch {
             val s = settingsRepository.settings.first()
-            val created = conversations.create(modelId, s.defaultParams.validated(), s.defaultSystemPrompt)
+            val perModel = modelSettings.observe(modelId).first()
+            val created = conversations.create(modelId, effectiveParams(s, perModel), effectiveSystemPrompt(s, perModel))
             _openChat.send(created.id)
         }
     }
@@ -208,6 +234,7 @@ class LibraryViewModel(
             val name = library.get(id)?.displayName ?: "model"
             try {
                 library.delete(id)
+                modelSettings.remove(id)
                 _messages.send("Deleted $name.")
             } catch (ce: CancellationException) {
                 throw ce

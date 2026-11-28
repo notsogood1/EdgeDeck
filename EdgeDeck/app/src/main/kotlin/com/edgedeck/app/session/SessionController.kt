@@ -5,11 +5,15 @@ import com.edgedeck.domain.BackendStatus
 import com.edgedeck.domain.EngineState
 import com.edgedeck.domain.InferenceEngine
 import com.edgedeck.domain.ModelEntry
+import com.edgedeck.domain.InMemoryModelSettingsRepository
 import com.edgedeck.domain.ModelLibraryRepository
+import com.edgedeck.domain.ModelSettingsRepository
 import com.edgedeck.domain.PerformanceLogRepository
 import com.edgedeck.domain.PerformanceRecord
 import com.edgedeck.domain.SessionStateRepository
 import com.edgedeck.domain.SettingsRepository
+import com.edgedeck.domain.effectiveBackend
+import com.edgedeck.domain.effectiveSettings
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +34,11 @@ import kotlinx.coroutines.sync.withLock
  *
  * The controller measures nothing itself: the engine reports `loadWallMs` and the runtime
  * init time. It never retries another backend: a failed init is returned and logged as is.
+ *
+ * Per-model settings: the backend is the explicit argument, else the model's remembered backend,
+ * else the global preference; the engine gets [effectiveSettings] (per-model overrides on top of
+ * the global settings). A backend chosen explicitly is remembered for the model only after the
+ * engine reports Ready with it.
  */
 class SessionController(
     private val engine: InferenceEngine,
@@ -40,6 +49,8 @@ class SessionController(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val clock: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** Per-model overrides. Defaults to a process-memory store; the app binds the persistent one. */
+    private val modelSettings: ModelSettingsRepository = InMemoryModelSettingsRepository(),
 ) {
     val engineState: StateFlow<EngineState> = engine.state
     val backendStatus: StateFlow<List<BackendStatus>> = engine.backendStatus
@@ -52,7 +63,11 @@ class SessionController(
 
     private val mutex = Mutex()
 
-    /** backend null => settings.preferredBackend. Records LOAD / LOAD_FAILED in perfLog. Never retries another backend. */
+    /**
+     * backend null => the model's remembered backend, else settings.preferredBackend. Records LOAD /
+     * LOAD_FAILED in perfLog. Never retries another backend. An explicit [backend] is remembered for
+     * the model only when the load succeeds.
+     */
     suspend fun loadModel(modelId: String, backend: BackendKind? = null): EngineState =
         scope.async { mutex.withLock { load(modelId, backend) } }.await()
 
@@ -61,8 +76,10 @@ class SessionController(
     }
 
     private suspend fun load(modelId: String, backend: BackendKind?): EngineState {
-        val appSettings = settings.settings.first()
-        val requested = backend ?: appSettings.preferredBackend
+        val global = settings.settings.first()
+        val perModel = modelSettings.observe(modelId).first()
+        val requested = effectiveBackend(global, perModel, backend)
+        val appSettings = effectiveSettings(global, perModel)
         val entry = library.get(modelId)
         if (entry == null) {
             val failed = EngineState.Failed(modelId, requested, "Model is not in the library (id $modelId).")
@@ -84,6 +101,7 @@ class SessionController(
                     runtimeInitSec = result.runtimeInitSec.valueOrNull,
                 )
                 session.setActiveModel(entry.id)
+                if (backend != null) rememberBackend(entry.id, result.backend)
             }
             is EngineState.Failed -> record(
                 entry.id, entry.displayName, result.backend, PerformanceRecord.Kind.LOAD_FAILED,
@@ -92,6 +110,17 @@ class SessionController(
             is EngineState.Idle, is EngineState.Loading -> Unit
         }
         return result
+    }
+
+    /** Persisting the preference must not turn a successful load into a failure. */
+    private suspend fun rememberBackend(modelId: String, backend: BackendKind) {
+        try {
+            modelSettings.update(modelId) { it.copy(backend = backend) }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (ignored: Throwable) {
+            // The engine is loaded; only the remembered default could not be stored.
+        }
     }
 
     private suspend fun record(

@@ -1,5 +1,6 @@
 package com.edgedeck.data.di
 
+import com.edgedeck.data.hf.HfDownloadRecords
 import com.edgedeck.data.library.ContentResolverDocumentSource
 import com.edgedeck.data.library.DataStoreModelLibraryRepository
 import com.edgedeck.data.library.ModelImporter
@@ -43,6 +44,14 @@ val dataModule = module {
             inspector = get(),
             session = get(),
             files = modelFiles,
+            // Keep partial files of tracked Hugging Face downloads (huggingFaceModule, if loaded).
+            keepPartial = run {
+                val koin = getKoin()
+                val keep: suspend (java.io.File) -> Boolean = { file ->
+                    koin.getOrNull<HfDownloadRecords>()?.isTrackedPart(file) == true
+                }
+                keep
+            },
         )
     }
 }

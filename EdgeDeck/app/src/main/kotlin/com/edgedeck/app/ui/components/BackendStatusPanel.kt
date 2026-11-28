@@ -41,34 +41,19 @@ import com.edgedeck.domain.Evidence
 
 /* ---- Pure helpers (unit-tested) ---------------------------------------------------------- */
 
-const val NOT_PHYSICALLY_VERIFIED = "Not verified on a physical Pixel 10"
-
 fun backendDisplayName(kind: BackendKind): String = when (kind) {
     BackendKind.CPU -> "CPU"
     BackendKind.GPU -> "GPU"
     BackendKind.NPU -> "TPU / NPU (Tensor)"
 }
 
-/** Physically verified reads "Not verified on a physical Pixel 10" until the evidence is Yes. */
-fun physicalVerificationEvidence(evidence: Evidence): Evidence {
-    if (evidence is Evidence.Yes) return evidence
-    val extra = evidence.detail.trim().trimEnd('.')
-    val detail = if (extra.isEmpty() || extra.equals(NOT_PHYSICALLY_VERIFIED, ignoreCase = true)) {
-        "$NOT_PHYSICALLY_VERIFIED."
-    } else {
-        "$NOT_PHYSICALLY_VERIFIED. $extra."
-    }
-    return Evidence.No(detail)
-}
-
-/** The six evidence rungs in ladder order, labelled for display. */
+/** The five evidence rungs in ladder order, labelled for display. */
 fun backendEvidenceRows(status: BackendStatus): List<Pair<String, Evidence>> = listOf(
     "Available" to status.available,
     "Supported by model" to status.supported,
     "Initialized" to status.initialized,
     "Inference active" to status.inferenceActive,
     "Telemetry confirmed" to status.telemetryConfirmed,
-    "Physically verified" to physicalVerificationEvidence(status.physicallyVerified),
 )
 
 /** Error text to show, only when the derived state is ERROR. */
@@ -81,8 +66,8 @@ fun backendStateLine(status: BackendStatus): String = "${backendDisplayName(stat
 /* ---- Composables ------------------------------------------------------------------------- */
 
 /**
- * Backend verification ladder: name + derived state label, a row of six steps (filled = evidence
- * Yes, outlined = not), the six evidence rows and the error text when the state is ERROR.
+ * Backend verification ladder: name + derived state label, a row of five steps (filled = evidence
+ * Yes, outlined = not), the five evidence rows and the error text when the state is ERROR.
  * Monochrome only; progress is shape and weight, never color.
  *
  * @param collapsible when true the evidence rows sit behind an "Evidence" toggle.
@@ -123,10 +108,10 @@ fun BackendStatusPanel(
     }
 }
 
-/** Filled for the two telemetry-backed states, outlined otherwise; ERROR is bold outlined. */
+/** Filled for the telemetry-confirmed state, outlined otherwise; ERROR is bold outlined. */
 @Composable
 fun BackendStateBadge(state: BackendState, modifier: Modifier = Modifier) {
-    val filled = state == BackendState.TELEMETRY_CONFIRMED || state == BackendState.PHYSICALLY_VERIFIED
+    val filled = state == BackendState.TELEMETRY_CONFIRMED
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(6.dp),

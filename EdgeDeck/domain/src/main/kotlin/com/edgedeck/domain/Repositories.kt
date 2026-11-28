@@ -12,6 +12,19 @@ interface ModelLibraryRepository {
     /** Re-runs ModelInfo inspection on an existing file. */
     suspend fun reinspect(id: String): ModelEntry?
     suspend fun get(id: String): ModelEntry?
+
+    /**
+     * Imports a file that is already in app storage (e.g. a verified Hugging Face download):
+     * the file is moved into the library, re-hashed and compared with [expectedSha256] (when
+     * given), checked for duplicates, inspected and saved, emitting the same [ImportState]s as
+     * [import]. Unless the import succeeds, the file is deleted. Cancel by cancelling collection.
+     */
+    fun importDownloaded(
+        filePath: String,
+        displayName: String,
+        sourceName: String,
+        expectedSha256: String?,
+    ): Flow<ImportState> = throw UnsupportedOperationException("This library does not support importing downloaded files.")
 }
 
 interface ConversationRepository {

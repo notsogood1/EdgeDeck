@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="EdgeDeck">
+  <title>EdgeDeck</title>
+  <rect width="128" height="128" rx="28" fill="#111111"/>
+  <rect x="4" y="4" width="120" height="120" rx="24" fill="none" stroke="#3a3a3a" stroke-width="2"/>
+  <!-- three stacked cards: the "deck" -->
+  <rect x="34" y="30" width="60" height="16" rx="4" fill="none" stroke="#8a8a8a" stroke-width="4"/>
+  <rect x="30" y="52" width="68" height="18" rx="4" fill="none" stroke="#c4c4c4" stroke-width="4"/>
+  <rect x="26" y="76" width="76" height="22" rx="5" fill="#f2f2f2"/>
+  <!-- edge marker on the front card -->
+  <rect x="36" y="84" width="22" height="6" rx="3" fill="#111111"/>
+</svg>

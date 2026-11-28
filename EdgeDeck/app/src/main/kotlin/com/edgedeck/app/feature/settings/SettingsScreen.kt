@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.edgedeck.app.feature.update.UpdatesSection
 import com.edgedeck.app.ui.components.EdgeDeckTopBar
 import com.edgedeck.app.ui.components.InfoRow
 import com.edgedeck.app.ui.components.MonoSegmentedControl
@@ -71,6 +72,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = koinViewModel()) {
                 SystemPromptSection(current.defaultSystemPrompt) { prompt ->
                     viewModel.update { it.copy(defaultSystemPrompt = prompt) }
                 }
+                UpdatesSection()
                 AboutSection()
             }
         }
@@ -277,7 +279,7 @@ private fun AboutSection() {
         InfoRow("Google Tensor dispatch", "2.4.0")
         InfoRow("Tensor SDK", "v2.2")
         Text(
-            "No network permission, no telemetry. Models, chats and measurements stay on this device.",
+            "Inference runs on this device; no telemetry or analytics. Network is used only when you browse or download models from Hugging Face or check for EdgeDeck updates on GitHub. Models, chats and measurements stay on this device.",
             style = MaterialTheme.typography.bodySmall,
             color = Carbon.LightGray,
         )

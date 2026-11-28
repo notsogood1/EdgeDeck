@@ -8,7 +8,7 @@ import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 
 val appModule = module {
-    single { SessionController(get(), get(), get(), get(), get()) }
+    single { SessionController(get(), get(), get(), get(), get(), modelSettings = get()) }
     viewModelOf(::HomeViewModel)
     viewModelOf(::PerformanceViewModel)
     viewModelOf(::SettingsViewModel)

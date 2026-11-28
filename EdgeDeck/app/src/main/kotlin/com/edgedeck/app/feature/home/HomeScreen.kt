@@ -168,6 +168,7 @@ private fun ModelFacts(model: ModelEntry) {
             inspection.supportedBackends.joinToString().ifEmpty { "None declared" },
         )
         inspection.npuSocName?.let { InfoRow("Compiled for NPU", listOfNotNull(inspection.npuBrand, it).joinToString(" ")) }
+        inspection.npuSocSource?.let { InfoRow("NPU target source", it.label) }
     } else {
         Notice(
             "Not inspected: ${model.inspectionError ?: "LiteRT-LM ModelInfo returned no data"}",
@@ -243,8 +244,8 @@ private fun BackendStatusCard(statuses: List<BackendStatus>) {
         if (statuses.isNotEmpty()) {
             Text(
                 "LiteRT-LM does not expose per-op delegate placement. Runtime telemetry from a real " +
-                    "generation is the strongest runtime confirmation; physical verification additionally " +
-                    "needs a Pixel 10 run (and, for the TPU, Google Tensor hook metrics).",
+                    "generation is the strongest confirmation available; for the TPU, Google Tensor hook " +
+                    "metrics are quoted in the telemetry evidence when the dispatch library reports them.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Carbon.Gray,
             )
