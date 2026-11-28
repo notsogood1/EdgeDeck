@@ -11,6 +11,9 @@ class SettingsOptionsTest {
         assertEquals("Auto", threadsLabel(null))
         assertEquals("4", threadsLabel(4))
         assertEquals("Model default", maxTokensLabel(null))
+        assertEquals("128K", maxTokensLabel(131072))
+        assertEquals("64K", maxTokensLabel(65536))
+        assertEquals("1000", maxTokensLabel(1000))
         assertEquals("Runtime default", maxOutputLabel(null))
         assertEquals("INFINITY (silent)", severityLabel("INFINITY"))
     }

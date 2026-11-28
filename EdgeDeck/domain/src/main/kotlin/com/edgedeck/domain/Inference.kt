@@ -13,6 +13,9 @@ sealed interface EngineState {
         val loadWallMs: Long,
         /** BenchmarkInfo.initTimeInSecond if the runtime reported it. */
         val runtimeInitSec: Metric<Double>,
+        /** EngineConfig.maxNumTokens actually requested (null = model default) and why it differs, if it does. */
+        val contextTokens: Int? = null,
+        val contextNote: String? = null,
         /** EngineConfig.visionBackend the engine was initialized with; null = vision encoder not enabled. */
         val visionBackend: BackendKind? = null,
         /** EngineConfig.audioBackend the engine was initialized with; null = audio encoder not enabled. */

@@ -27,7 +27,20 @@ class LiteRtModelInspector : ModelInspector {
             val file = File(filePath)
             if (!file.isFile) return@withContext Result.failure(IllegalArgumentException("File not found: $filePath"))
             val fromInfo = ModelInfo.from(filePath).use { info -> read(info) }
+            val kv = LiteRtLmBundleReader.readKvCacheInfo(file)
             val base = ModalityResolution.apply(fromInfo, LiteRtLmBundleReader.readSectionModelTypes(file))
+                .let { b ->
+                    val dynamic = when {
+                        b.dynamicContext == true || kv?.dynamic == true -> true
+                        b.dynamicContext == false || (kv != null && kv.cacheLengths.isNotEmpty()) -> false
+                        else -> null
+                    }
+                    b.copy(
+                        kvCacheType = kv?.summary,
+                        kvCacheLengths = kv?.cacheLengths?.takeIf { it.isNotEmpty() },
+                        dynamicContext = dynamic,
+                    )
+                }
             Result.success(
                 SocResolution.apply(
                     base,
@@ -64,6 +77,7 @@ class LiteRtModelInspector : ModelInspector {
             npuSocName = soc?.takeIf { it.isNotBlank() },
             npuSocSource = soc?.takeIf { it.isNotBlank() }?.let { NpuSocSource.MODEL_INFO },
             maxContextTokens = field { info.maxContextTokens() }?.takeIf { it > 0 },
+            dynamicContext = field { info.isDynamicContext() },
             minRuntimeVersion = field { info.minRuntimeVersion() }?.takeIf { it.isNotBlank() },
             textInput = modalities.text,
             visionInput = modalities.vision,

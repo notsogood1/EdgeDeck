@@ -28,6 +28,12 @@ data class AppSettings(
     val audioBackend: BackendKind = BackendKind.CPU,
     /** EngineConfig.maxNumImages for vision models. */
     val maxNumImages: Int = 4,
+    /**
+     * EngineConfig.activationDataType ("prefer activation type"): null = runtime default (fp16 text decoder,
+     * fp32 vision/audio encoders), else "FLOAT32", "FLOAT16", "INT16" or "INT8". This is activation precision,
+     * not KV-cache quantization — the KV-cache type is fixed in the model file.
+     */
+    val activationPrecision: String? = null,
     val defaultParams: GenerationParams = GenerationParams(),
     val defaultSystemPrompt: String = "",
 )

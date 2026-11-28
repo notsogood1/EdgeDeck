@@ -192,15 +192,18 @@ class LiteRtInferenceEngine(
             File(context.cacheDir, "litertlm").apply { mkdirs() }.absolutePath
         } else null
 
+        val context = com.edgedeck.domain.ContextLimits.decide(settings.maxNumTokens, model.inspection)
+        context.note?.let { android.util.Log.i(TAG, it) }
         val config = EngineConfig(
             modelPath = model.filePath,
             backend = nativeBackend(backend, settings),
             // Null = encoder disabled (the 0.20.0 default), so text-only models are unchanged.
             visionBackend = encoders.visionBackend?.let { encoderBackend(it) },
             audioBackend = encoders.audioBackend?.let { encoderBackend(it) },
-            maxNumTokens = settings.maxNumTokens?.takeIf { it > 0 },
+            maxNumTokens = context.maxNumTokens,
             maxNumImages = encoders.maxNumImages,
             cacheDir = cacheDir,
+            activationDataType = activationType(settings.activationPrecision),
         )
         val startNs = SystemClock.elapsedRealtimeNanos()
         val created = Engine(config)
@@ -231,6 +234,8 @@ class LiteRtInferenceEngine(
             visionBackend = encoders.visionBackend,
             audioBackend = encoders.audioBackend,
             maxNumImages = encoders.maxNumImages,
+            contextTokens = context.maxNumTokens,
+            contextNote = context.note,
         )
     }
 
@@ -648,3 +653,12 @@ class LiteRtInferenceEngine(
         }
     }
 }
+
+
+/** Normalizes the persisted setting to an ActivationDataType constant name; null/unknown = runtime default. */
+internal fun activationTypeName(name: String?): String? =
+    name?.trim()?.uppercase()?.takeIf { it in setOf("FLOAT32", "FLOAT16", "INT16", "INT8") }
+
+/** Maps the persisted setting to LiteRT-LM's ActivationDataType; null/unknown = runtime default. */
+internal fun activationType(name: String?): com.google.ai.edge.litertlm.ActivationDataType? =
+    activationTypeName(name)?.let { com.google.ai.edge.litertlm.ActivationDataType.valueOf(it) }

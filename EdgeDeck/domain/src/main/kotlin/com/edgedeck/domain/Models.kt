@@ -45,6 +45,17 @@ data class ModelInspection(
     val npuSocSource: NpuSocSource? = null,
     /** Vision/audio support with evidence (ModelInfo, else bundle sections). Null = not determined. */
     val modalities: ModalitySupport? = null,
+    /**
+     * KV-cache element type(s) read from the bundle's prefill/decode signatures (e.g. "INT8", "FLOAT16"), and the
+     * cache lengths those signatures define. Fixed at conversion time; null = not readable from this file.
+     */
+    val kvCacheType: String? = null,
+    val kvCacheLengths: List<Int>? = null,
+    /**
+     * True = dynamic-context export (KV cache sized at runtime: ModelInfo.isDynamicContext() or a dynamic
+     * kv_cache shape signature); false = fixed KV-cache signatures (always the case for NPU bundles).
+     */
+    val dynamicContext: Boolean? = null,
 )
 
 @Serializable

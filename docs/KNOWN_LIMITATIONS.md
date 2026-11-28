@@ -48,6 +48,7 @@ What is unverified in EdgeDeck v0.2.0, what is limited by design, and what to ex
 | **One engine at a time** | One loaded model; switching chats or models rebuilds the native conversation from stored history (re-prefill) |
 | **Text only** | Vision/audio inputs of Gemma 4 are not exposed |
 | **Settings** | Limited to options LiteRT-LM 0.20.0 accepts |
+| **KV-cache quantization** | Not a runtime option in LiteRT-LM 0.20.0: the KV-cache element type lives in the model's prefill/decode signatures and is chosen at conversion (e.g. the official Tensor_G5 Gemma 4 E2B bundle is INT8). EdgeDeck shows it per model; "Activation precision" (`activationDataType`) is a different setting |
 
 ---
 

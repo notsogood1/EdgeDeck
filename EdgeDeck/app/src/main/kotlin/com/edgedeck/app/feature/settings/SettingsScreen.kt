@@ -135,7 +135,10 @@ private fun EngineSection(s: AppSettings, update: ((AppSettings) -> AppSettings)
         HorizontalDivider(color = Carbon.Steel)
         Setting(
             title = "Context window",
-            explanation = "EngineConfig.maxNumTokens: total tokens (prompt + output) the engine allocates for.",
+            explanation = "EngineConfig.maxNumTokens: total tokens (prompt + output) the engine allocates for, up to 128K. " +
+                "Each model's real maximum is read from its file (its largest KV-cache signature, else ModelInfo) and " +
+                "shown in the Library; a larger value is clamped to it at load time. " +
+                "Large contexts need a lot of RAM — 64K–128K can fail to load or get the app killed on 12 GB phones.",
             note = NEXT_LOAD,
             trailing = {
                 OptionDropdown(
@@ -213,6 +216,24 @@ private fun EngineSection(s: AppSettings, update: ((AppSettings) -> AppSettings)
                 label = { it.name },
             )
         }
+        HorizontalDivider(color = Carbon.Steel)
+        Setting(
+            title = "Activation precision",
+            explanation = "EngineConfig.activationDataType (\"prefer activation type\"): numeric precision of the " +
+                "model's activations. Runtime default = fp16 text decoder, fp32 vision/audio encoders. " +
+                "KV-cache quantization is not a runtime option in LiteRT-LM 0.20.0: the KV-cache type (e.g. INT8) is " +
+                "fixed when the model is converted and is shown on each model's card in the Library. " +
+                "A precision the model or backend can't use makes the load fail with the runtime's message.",
+            note = NEXT_LOAD,
+            trailing = {
+                OptionDropdown(
+                    options = ActivationPrecisionOptions,
+                    selected = s.activationPrecision,
+                    onSelect = { v -> update { it.copy(activationPrecision = v) } },
+                    label = { activationPrecisionLabel(it) },
+                )
+            },
+        )
         HorizontalDivider(color = Carbon.Steel)
         Setting(
             title = "Max images per turn",

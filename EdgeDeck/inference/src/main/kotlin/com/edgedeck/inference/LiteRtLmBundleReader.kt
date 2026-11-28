@@ -73,6 +73,84 @@ object LiteRtLmBundleReader {
      */
     fun readSectionModelTypes(file: File): List<String>? = readSections(file)?.mapNotNull { it.modelType }
 
+    /**
+     * KV-cache precision of an LLM bundle, read from the first TFLite section that has KV-cache inputs
+     * (normally `tf_lite_prefill_decode`): the element types of every signature input named `kv_cache_k_*` /
+     * `kv_cache_v_*`, and the cache lengths (dimension 2 of those tensors). This is fixed when the model is
+     * converted; LiteRT-LM 0.20.0 has no runtime option to change it.
+     */
+    data class KvCacheInfo(
+        val elementTypes: Map<String, Int>,
+        val cacheLengths: List<Int>,
+        val sectionIndex: Int,
+        /** True when a kv_cache tensor's shape_signature has a dynamic (-1) cache dimension (dynamic-context export). */
+        val dynamic: Boolean = false,
+    ) {
+        /** e.g. "INT8", or "INT8 / FLOAT16" when signatures differ. */
+        val summary: String get() = elementTypes.entries.sortedByDescending { it.value }.joinToString(" / ") { it.key }
+    }
+
+    fun readKvCacheInfo(file: File): KvCacheInfo? = try {
+        RandomAccessFile(file, "r").use { raf ->
+            val fb = Fb(raf)
+            sections(fb)?.firstNotNullOfOrNull { s ->
+                if (s.dataType != DATA_TYPE_TFLITE_MODEL) return@firstNotNullOfOrNull null
+                if (s.beginOffset < 0 || s.endOffset <= s.beginOffset || s.endOffset > fb.length) return@firstNotNullOfOrNull null
+                kvInTflite(fb, s.beginOffset)?.let { r -> KvCacheInfo(r.types, r.lengths, s.index, r.dynamic) }
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** TFLite TensorType enum values -> names (tflite schema). */
+    internal fun tensorTypeName(type: Int): String = when (type) {
+        0 -> "FLOAT32"; 1 -> "FLOAT16"; 2 -> "INT32"; 3 -> "UINT8"; 4 -> "INT64"; 6 -> "BOOL"; 7 -> "INT16"
+        9 -> "INT8"; 10 -> "FLOAT64"; 15 -> "UINT32"; 16 -> "UINT16"; 17 -> "INT4"; 18 -> "BFLOAT16"
+        else -> "TYPE_$type"
+    }
+
+    private class KvScan(val types: Map<String, Int>, val lengths: List<Int>, val dynamic: Boolean)
+
+    private fun kvInTflite(fb: Fb, base: Long): KvScan? {
+        // Model { subgraphs: 8, signature_defs: 18 }; SignatureDef { inputs: 4, signature_key: 8, subgraph_index: 12 };
+        // TensorMap { name: 4, tensor_index: 6 }; SubGraph { tensors: 4 }; Tensor { shape: 4, type: 6 (u8) }.
+        val model = base + fb.u32(base)
+        val sigs = fb.vectorField(model, 18) ?: return null
+        val subgraphs = fb.vectorField(model, 8) ?: return null
+        val types = linkedMapOf<String, Int>()
+        val lengths = sortedSetOf<Int>()
+        var dynamic = false
+        for (i in 0 until sigs.count) {
+            val sig = fb.vectorTable(sigs, i)
+            val sgIndex = fb.scalarField(sig, 12, 4)?.toInt() ?: 0
+            if (sgIndex < 0 || sgIndex >= subgraphs.count) continue
+            val tensors = fb.vectorField(fb.vectorTable(subgraphs, sgIndex), 4) ?: continue
+            val inputs = fb.vectorField(sig, 4) ?: continue
+            for (j in 0 until inputs.count) {
+                val tm = fb.vectorTable(inputs, j)
+                val name = fb.stringField(tm, 4) ?: continue
+                if (!name.startsWith("kv_cache_k_") && !name.startsWith("kv_cache_v_")) continue
+                val ti = fb.scalarField(tm, 6, 4)?.toInt() ?: continue
+                if (ti < 0 || ti >= tensors.count) continue
+                val tensor = fb.vectorTable(tensors, ti)
+                val type = tensorTypeName(fb.scalarField(tensor, 6, 1)?.toInt() ?: 0)
+                types[type] = (types[type] ?: 0) + 1
+                // Tensor.shape_signature (voffset 18) carries -1 for dynamic dimensions; shape (4) the static extent.
+                val sigDim = fb.vectorField(tensor, 18)?.takeIf { it.count >= 3 }?.let { fb.u32(it.start + 4L * 2).toInt() }
+                if (sigDim != null && sigDim < 0) {
+                    dynamic = true
+                } else {
+                    fb.vectorField(tensor, 4)?.takeIf { it.count >= 3 }?.let { shape ->
+                        val len = fb.u32(shape.start + 4L * 2).toInt()
+                        if (len > 0) lengths += len
+                    }
+                }
+            }
+        }
+        return if (types.isEmpty()) null else KvScan(types, lengths.toList(), dynamic)
+    }
+
     private fun sections(fb: Fb): List<Section>? {
         val magic = fb.bytes(0, MAGIC.size)
         if (!magic.contentEquals(MAGIC)) return null

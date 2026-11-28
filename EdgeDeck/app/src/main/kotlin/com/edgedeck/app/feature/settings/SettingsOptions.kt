@@ -7,7 +7,7 @@ import com.edgedeck.domain.BackendKind
 val CpuThreadOptions: List<Int?> = listOf(null) + (1..8).toList()
 
 /** EngineConfig.maxNumTokens: null = model default. */
-val MaxNumTokenOptions: List<Int?> = listOf(null, 1024, 2048, 4096, 8192, 16384, 32768)
+val MaxNumTokenOptions: List<Int?> = listOf(null, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072)
 
 /** ConversationConfig.maxOutputToken: null = runtime default. */
 val MaxOutputTokenOptions: List<Int?> = listOf(null, 128, 256, 512, 1024, 2048, 4096, 8192)
@@ -18,6 +18,11 @@ val NativeLogSeverities: List<String> = listOf("VERBOSE", "DEBUG", "INFO", "WARN
 /** EngineConfig.visionBackend choices, LiteRT-LM's default (GPU) first. */
 val VisionBackendOptions: List<BackendKind> = listOf(BackendKind.GPU, BackendKind.CPU, BackendKind.NPU)
 
+/** EngineConfig.activationDataType choices; null = runtime default. */
+val ActivationPrecisionOptions: List<String?> = listOf(null, "FLOAT16", "FLOAT32", "INT16", "INT8")
+
+fun activationPrecisionLabel(value: String?): String = value ?: "Runtime default"
+
 /** EngineConfig.audioBackend choices, LiteRT-LM's default (CPU) first. */
 val AudioBackendOptions: List<BackendKind> = listOf(BackendKind.CPU, BackendKind.GPU, BackendKind.NPU)
 
@@ -25,7 +30,11 @@ val AudioBackendOptions: List<BackendKind> = listOf(BackendKind.CPU, BackendKind
 val MaxImagesOptions: List<Int> = (1..8).toList()
 
 fun threadsLabel(value: Int?): String = value?.toString() ?: "Auto"
-fun maxTokensLabel(value: Int?): String = value?.toString() ?: "Model default"
+fun maxTokensLabel(value: Int?): String = when {
+    value == null -> "Model default"
+    value >= 1024 && value % 1024 == 0 -> "${value / 1024}K"
+    else -> value.toString()
+}
 fun maxOutputLabel(value: Int?): String = value?.toString() ?: "Runtime default"
 fun severityLabel(value: String): String = if (value == "INFINITY") "INFINITY (silent)" else value
 

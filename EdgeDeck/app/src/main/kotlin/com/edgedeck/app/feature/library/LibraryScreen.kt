@@ -491,6 +491,18 @@ private fun InspectionRows(i: ModelInspection) {
     val npu = listOfNotNull(i.npuBrand, i.npuSocName).joinToString(" · ")
     InfoRow("NPU target", npu.ifEmpty { "None declared" })
     i.npuSocSource?.let { InfoRow("NPU target source", it.label) }
+    InfoRow(
+        "KV cache",
+        i.kvCacheType?.let { t ->
+            t + (i.kvCacheLengths?.takeIf { it.isNotEmpty() }?.let { l -> " · cache " + l.joinToString("/") } ?: "") +
+                " (fixed at conversion)"
+        } ?: "Unavailable (not readable from this file)",
+    )
+    InfoRow(
+        "Max context",
+        com.edgedeck.domain.ContextLimits.limitOf(i)?.let { "${it.maxTokens} tokens (${it.source.label})" }
+            ?: "Unavailable (not readable from this file)",
+    )
     InfoRow("Min runtime", i.minRuntimeVersion ?: "Unavailable")
     InfoRow(
         "Thinking",
