@@ -56,6 +56,12 @@ data class ModelInspection(
      * kv_cache shape signature); false = fixed KV-cache signatures (always the case for NPU bundles).
      */
     val dynamicContext: Boolean? = null,
+    /**
+     * `model_type` of every TFLite section that is AOT-compiled for an NPU (its operator codes contain the LiteRT
+     * `DISPATCH_OP` custom op). Only these sections can run on Backend.NPU. Empty = nothing NPU-compiled;
+     * null = not inspected (models imported before v0.4.2).
+     */
+    val npuCompiledSections: List<String>? = null,
 )
 
 @Serializable

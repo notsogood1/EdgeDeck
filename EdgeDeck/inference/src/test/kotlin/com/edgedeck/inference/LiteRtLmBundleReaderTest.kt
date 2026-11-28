@@ -201,4 +201,22 @@ class LiteRtLmBundleReaderTest {
         val m = ModalityResolution.resolve(false, false, types)
         assertTrue(m.vision); assertTrue(m.audio)
     }
+
+    @Test fun npuCompiledSectionsOfPlainFixturesAreEmptyAndJunkIsNull() {
+        assertEquals(emptyList<String>(), LiteRtLmBundleReader.readNpuCompiledSections(resource("sections_multimodal.litertlm")))
+        val junk = temp.newFile("junk3.litertlm").apply { writeBytes(ByteArray(64) { it.toByte() }) }
+        assertNull(LiteRtLmBundleReader.readNpuCompiledSections(junk))
+    }
+
+    /** Runs only where the official bundle is present; matches a per-section DISPATCH_OP byte count of the file. */
+    @Test fun officialTensorG5BundleOnlyDecoderIsNpuCompiled() {
+        val path = System.getenv("EDGEDECK_G5_BUNDLE")
+            ?: "${System.getProperty("user.home")}/edgedeck/inspect/gemma-4-E2B-it_Google_Tensor_G5.litertlm"
+        val file = File(path)
+        assumeTrue("official bundle not present", file.isFile)
+        assertEquals(
+            listOf("tf_lite_prefill_decode", "tf_lite_mtp_drafter", "tf_lite_vision_encoder", "tf_lite_audio_encoder_hw", "tf_lite_audio_adapter"),
+            LiteRtLmBundleReader.readNpuCompiledSections(file),
+        )
+    }
 }

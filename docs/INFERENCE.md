@@ -59,7 +59,8 @@ Pure logic that is unit-tested without the native library:
    - `ExperimentalFlags.enableBenchmark = settings.runtimeBenchmarkEnabled`. The bytecode shows that
      `Engine.initialize()` reads this flag, so it has to be set before `initialize()`.
 3. Build the config:
-   `EngineConfig(modelPath, backend, maxNumTokens = settings.maxNumTokens, cacheDir = <cacheDir>/litertlm when useRuntimeCacheDir)`.
+   `EngineConfig(modelPath, backend, visionBackend, audioBackend, maxNumTokens, maxNumImages, cacheDir = <cacheDir>/litertlm when useRuntimeCacheDir, activationDataType)`.
+   On **NPU**, `maxNumTokens` and `activationDataType` are left null so the bundle's compiled context sizes and precision are used; on CPU/GPU they come from Settings (context clamped per model, see `ContextLimits`). An NPU vision/audio encoder is requested only when that encoder's section in the model file contains `DISPATCH_OP`; otherwise LiteRT-LM's default encoder backend (vision GPU, audio CPU) is used and reported (`EncoderPlanner`).
    The 0.20.0 `SpeculativeDecodingConfig` stays at its default.
    - The 0.20.0 NPU flags stay **null**: `ExperimentalFlags.enableNeonForNpuGreedySampling`,
      `useHwMaskingForNpu`, `useHwCacheUpdateForNpu` and `useHwPleForNpu`.

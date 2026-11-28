@@ -199,6 +199,11 @@ private fun EngineStateBlock(state: HomeUiState) {
         is EngineState.Ready -> {
             MetricRow("Load time", wallClockMetric(engine.loadWallMs), MetricFormat.Millis)
             MetricRow("Runtime init time", engine.runtimeInitSec, MetricFormat.Seconds)
+            InfoRow("Context", engine.contextTokens?.let { "$it tokens" } ?: "Model default")
+            engine.visionBackend?.let { InfoRow("Vision encoder", it.name) }
+            engine.audioBackend?.let { InfoRow("Audio encoder", it.name) }
+            engine.contextNote?.let { Notice(it, NoticeKind.INFO) }
+            engine.encoderNote?.let { Notice(it, NoticeKind.INFO) }
         }
         is EngineState.Failed -> Notice(engine.message, NoticeKind.ERROR)
         else -> Unit

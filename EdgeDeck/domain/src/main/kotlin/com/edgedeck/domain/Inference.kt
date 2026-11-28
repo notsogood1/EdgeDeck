@@ -22,6 +22,10 @@ sealed interface EngineState {
         val audioBackend: BackendKind? = null,
         /** EngineConfig.maxNumImages passed with the vision backend; null when vision is not enabled. */
         val maxNumImages: Int? = null,
+        /** Why an encoder runs on a different backend than chosen in Settings (e.g. encoder not NPU-compiled). */
+        val encoderNote: String? = null,
+        /** EngineConfig.activationDataType actually passed; null = runtime/model default. */
+        val activationPrecision: String? = null,
     ) : EngineState
     /** Initialization with [backend] failed. No other backend is tried automatically. */
     data class Failed(val modelId: String, val backend: BackendKind, val message: String) : EngineState

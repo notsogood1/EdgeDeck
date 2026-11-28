@@ -25,6 +25,7 @@ object LiteRtLmBundleReader {
     data class BuildStamp(val socManufacturer: String, val socModel: String, val sectionIndex: Int)
 
     private val MAGIC = "LITERTLM".toByteArray(Charsets.US_ASCII)
+    private const val DISPATCH_OP = "DISPATCH_OP"
     private const val HEADER_END_OFFSET_POS = 24L
     private const val HEADER_BEGIN = 32L
     private const val DATA_TYPE_TFLITE_MODEL = 3
@@ -101,6 +102,32 @@ object LiteRtLmBundleReader {
         }
     } catch (_: Exception) {
         null
+    }
+
+    /**
+     * `model_type` of every TFLite section whose operator codes include the LiteRT `DISPATCH_OP` custom op, i.e. the
+     * sections AOT-compiled for an NPU. In the official Gemma 4 E2B Tensor_G5 bundle: `tf_lite_prefill_decode`,
+     * `tf_lite_mtp_drafter`, `tf_lite_vision_encoder`, `tf_lite_audio_encoder_hw`, `tf_lite_audio_adapter`
+     * (the embedders, aux models and vision adapter are plain TFLite). Null if the file is not a container.
+     */
+    fun readNpuCompiledSections(file: File): List<String>? = try {
+        RandomAccessFile(file, "r").use { raf ->
+            val fb = Fb(raf)
+            sections(fb)?.filter { s ->
+                s.dataType == DATA_TYPE_TFLITE_MODEL && s.beginOffset >= 0 && s.endOffset > s.beginOffset &&
+                    s.endOffset <= fb.length && hasDispatchOp(fb, s.beginOffset)
+            }?.map { it.modelType ?: "section ${it.index}" }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun hasDispatchOp(fb: Fb, base: Long): Boolean {
+        // Model { operator_codes: 6 }; OperatorCode { custom_code: 6 }.
+        val model = base + fb.u32(base)
+        val codes = fb.vectorField(model, 6) ?: return false
+        if (codes.count > 10_000) return false
+        return (0 until codes.count).any { i -> fb.stringField(fb.vectorTable(codes, i), 6) == DISPATCH_OP }
     }
 
     /** TFLite TensorType enum values -> names (tflite schema). */

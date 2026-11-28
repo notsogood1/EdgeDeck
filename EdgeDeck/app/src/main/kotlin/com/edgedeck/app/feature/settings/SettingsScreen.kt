@@ -1,5 +1,6 @@
 package com.edgedeck.app.feature.settings
 
+import com.edgedeck.domain.usesTunableContextAndPrecision
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -133,23 +134,34 @@ private fun EngineSection(s: AppSettings, update: ((AppSettings) -> AppSettings)
             },
         )
         HorizontalDivider(color = Carbon.Steel)
-        Setting(
-            title = "Context window",
-            explanation = "EngineConfig.maxNumTokens: total tokens (prompt + output) the engine allocates for, up to 128K. " +
-                "Each model's real maximum is read from its file (its largest KV-cache signature, else ModelInfo) and " +
-                "shown in the Library; a larger value is clamped to it at load time. " +
-                "Large contexts need a lot of RAM — 64K–128K can fail to load or get the app killed on 12 GB phones.",
-            note = NEXT_LOAD,
-            trailing = {
-                OptionDropdown(
-                    options = MaxNumTokenOptions,
-                    selected = s.maxNumTokens,
-                    onSelect = { v -> update { it.copy(maxNumTokens = v) } },
-                    label = ::maxTokensLabel,
-                )
-            },
-        )
-        HorizontalDivider(color = Carbon.Steel)
+        if (s.preferredBackend.usesTunableContextAndPrecision()) {
+            Setting(
+                title = "Context window",
+                explanation = "EngineConfig.maxNumTokens: total tokens (prompt + output) the engine allocates for, up to 128K. " +
+                    "Each model's real maximum is read from its file (its largest KV-cache signature, else ModelInfo) and " +
+                    "shown in the Library; a larger value is clamped to it at load time. " +
+                    "Large contexts need a lot of RAM — 64K–128K can fail to load or get the app killed on 12 GB phones. " +
+                    "CPU and GPU only: on the NPU the model's built-in context sizes are used and nothing is passed.",
+                note = NEXT_LOAD,
+                trailing = {
+                    OptionDropdown(
+                        options = MaxNumTokenOptions,
+                        selected = s.maxNumTokens,
+                        onSelect = { v -> update { it.copy(maxNumTokens = v) } },
+                        label = ::maxTokensLabel,
+                    )
+                },
+            )
+            HorizontalDivider(color = Carbon.Steel)
+        } else {
+            Setting(
+                title = "Context window and activation precision",
+                explanation = "Hidden while the preferred backend is NPU: NPU models are compiled for fixed context " +
+                    "sizes and precision, so EdgeDeck passes neither and the model's built-in values are used. " +
+                    "Choose CPU or GPU to adjust them.",
+            )
+            HorizontalDivider(color = Carbon.Steel)
+        }
         Setting(
             title = "Runtime cache directory",
             explanation = "EngineConfig.cacheDir: lets LiteRT-LM cache compiled artifacts in app storage to speed up reloads.",
@@ -192,7 +204,8 @@ private fun EngineSection(s: AppSettings, update: ((AppSettings) -> AppSettings)
         Setting(
             title = "Vision backend",
             explanation = "EngineConfig.visionBackend: where LiteRT-LM runs the vision encoder of models that take " +
-                "images (GPU, CPU or NPU). Ignored for text-only models. No automatic fallback.",
+                "images (GPU, CPU or NPU). Ignored for text-only models. NPU is used only if the model file's vision encoder " +
+                "is compiled for the NPU; otherwise it runs on GPU and the loaded engine says so.",
             note = NEXT_LOAD,
         ) {
             MonoSegmentedControl(
@@ -206,7 +219,8 @@ private fun EngineSection(s: AppSettings, update: ((AppSettings) -> AppSettings)
         Setting(
             title = "Audio backend",
             explanation = "EngineConfig.audioBackend: where LiteRT-LM runs the audio encoder of models that take " +
-                "audio (CPU, GPU or NPU). Ignored for models without an audio encoder. No automatic fallback.",
+                "audio (CPU, GPU or NPU). Ignored for models without an audio encoder. NPU is used only if the model file's " +
+                "audio encoder is compiled for the NPU; otherwise it runs on CPU and the loaded engine says so.",
             note = NEXT_LOAD,
         ) {
             MonoSegmentedControl(
@@ -217,24 +231,27 @@ private fun EngineSection(s: AppSettings, update: ((AppSettings) -> AppSettings)
             )
         }
         HorizontalDivider(color = Carbon.Steel)
-        Setting(
-            title = "Activation precision",
-            explanation = "EngineConfig.activationDataType (\"prefer activation type\"): numeric precision of the " +
-                "model's activations. Runtime default = fp16 text decoder, fp32 vision/audio encoders. " +
-                "KV-cache quantization is not a runtime option in LiteRT-LM 0.20.0: the KV-cache type (e.g. INT8) is " +
-                "fixed when the model is converted and is shown on each model's card in the Library. " +
-                "A precision the model or backend can't use makes the load fail with the runtime's message.",
-            note = NEXT_LOAD,
-            trailing = {
-                OptionDropdown(
-                    options = ActivationPrecisionOptions,
-                    selected = s.activationPrecision,
-                    onSelect = { v -> update { it.copy(activationPrecision = v) } },
-                    label = { activationPrecisionLabel(it) },
-                )
-            },
-        )
-        HorizontalDivider(color = Carbon.Steel)
+        if (s.preferredBackend.usesTunableContextAndPrecision()) {
+            Setting(
+                title = "Activation precision",
+                explanation = "EngineConfig.activationDataType (\"prefer activation type\"): numeric precision of the " +
+                    "model's activations. Runtime default = fp16 text decoder, fp32 vision/audio encoders. " +
+                    "KV-cache quantization is not a runtime option in LiteRT-LM 0.20.0: the KV-cache type (e.g. INT8) is " +
+                    "fixed when the model is converted and is shown on each model's card in the Library. " +
+                    "A precision the model or backend can't use makes the load fail with the runtime's message. " +
+                    "CPU and GPU only: on the NPU the model's compiled precision is used and nothing is passed.",
+                note = NEXT_LOAD,
+                trailing = {
+                    OptionDropdown(
+                        options = ActivationPrecisionOptions,
+                        selected = s.activationPrecision,
+                        onSelect = { v -> update { it.copy(activationPrecision = v) } },
+                        label = { activationPrecisionLabel(it) },
+                    )
+                },
+            )
+            HorizontalDivider(color = Carbon.Steel)
+        }
         Setting(
             title = "Max images per turn",
             explanation = "EngineConfig.maxNumImages: how many images the engine accepts in one message (1 to 8). " +

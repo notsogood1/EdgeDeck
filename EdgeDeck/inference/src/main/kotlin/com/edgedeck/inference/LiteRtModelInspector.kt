@@ -39,6 +39,7 @@ class LiteRtModelInspector : ModelInspector {
                         kvCacheType = kv?.summary,
                         kvCacheLengths = kv?.cacheLengths?.takeIf { it.isNotEmpty() },
                         dynamicContext = dynamic,
+                        npuCompiledSections = LiteRtLmBundleReader.readNpuCompiledSections(file) ?: emptyList(),
                     )
                 }
             Result.success(

@@ -1,5 +1,6 @@
 package com.edgedeck.inference
 
+import com.edgedeck.domain.usesTunableContextAndPrecision
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -192,8 +193,12 @@ class LiteRtInferenceEngine(
             File(context.cacheDir, "litertlm").apply { mkdirs() }.absolutePath
         } else null
 
-        val context = com.edgedeck.domain.ContextLimits.decide(settings.maxNumTokens, model.inspection)
+        // On NPU neither the context window nor the activation precision is passed: the bundle is AOT-compiled for
+        // fixed context sizes and precision, and overriding them broke NPU engine creation on a Pixel 10 (v0.4.1).
+        val context = com.edgedeck.domain.ContextLimits.decide(settings.maxNumTokens, model.inspection, backend)
         context.note?.let { android.util.Log.i(TAG, it) }
+        val activation = settings.activationPrecision.takeIf { backend.usesTunableContextAndPrecision() }
+        encoders.note?.let { android.util.Log.i(TAG, it) }
         val config = EngineConfig(
             modelPath = model.filePath,
             backend = nativeBackend(backend, settings),
@@ -203,7 +208,7 @@ class LiteRtInferenceEngine(
             maxNumTokens = context.maxNumTokens,
             maxNumImages = encoders.maxNumImages,
             cacheDir = cacheDir,
-            activationDataType = activationType(settings.activationPrecision),
+            activationDataType = activationType(activation),
         )
         val startNs = SystemClock.elapsedRealtimeNanos()
         val created = Engine(config)
@@ -236,6 +241,8 @@ class LiteRtInferenceEngine(
             maxNumImages = encoders.maxNumImages,
             contextTokens = context.maxNumTokens,
             contextNote = context.note,
+            encoderNote = encoders.note,
+            activationPrecision = activationTypeName(activation),
         )
     }
 

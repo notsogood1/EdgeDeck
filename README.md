@@ -31,7 +31,7 @@
 
 ### Latest release
 
-**Latest release: v0.4.1** — [release notes](docs/RELEASE_NOTES_v0.4.1.md) |
+**Latest release: v0.4.2** — [release notes](docs/RELEASE_NOTES_v0.4.2.md) |
 [download from GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases/latest) |
 [all releases](https://github.com/notsogood1/EdgeDeck/releases)
 
@@ -43,8 +43,8 @@
 ## Overview
 
 EdgeDeck is a local-first Android chat app for LiteRT-LM (`.litertlm`) models. Inference runs entirely
-on the phone through **LiteRT-LM 0.20.0** on **LiteRT 2.4.0**, with the **Google Tensor dispatch
-runtime 2.4.0** (Google Tensor SDK v2.2) for the Tensor G5 TPU/NPU path.
+on the phone through **LiteRT-LM 0.20.0** on **LiteRT 2.4.1**, with the **Google Tensor dispatch
+runtime 2.4.1** (Google Tensor SDK v2.2) for the Tensor G5 TPU/NPU path.
 
 It is written in Kotlin with Jetpack Compose, Material 3, Coroutines/Flow, DataStore and Koin, in a
 monochrome matte-carbon design: black, charcoal, grays and white only.
@@ -53,7 +53,18 @@ EdgeDeck reports what it can prove and nothing more. A backend is only shown as 
 runtime said so, a metric it cannot measure is shown as *Unavailable* (never 0), and a failed backend is
 never silently replaced by another one.
 
-### What's new in v0.4.1
+### What's new in v0.4.2
+
+* **Fixes NPU loading of multimodal models** (seen on a Pixel 10 with the official Gemma 4 E2B Tensor_G5 bundle,
+  where v0.4.1 failed with `Failed to create engine … litert_compiled_model.cc:578`):
+  * On the NPU, EdgeDeck no longer passes a context window or activation precision. The model's built-in context
+    sizes and precision are used. Settings hides both controls while the preferred backend is NPU.
+  * The vision or audio encoder only runs on the NPU if that part of the model file is compiled for the NPU
+    (`DISPATCH_OP`); otherwise an NPU choice runs on LiteRT-LM's default backend (vision GPU, audio CPU) and Home
+    says so. In the official Tensor_G5 bundle both encoders are NPU-compiled, so NPU encoders stay on the NPU.
+* The Library shows which sections of a model are NPU-compiled.
+
+### v0.4.1
 
 * **KV-cache type shown per model:** read from the bundle's prefill/decode signatures (the official Gemma 4 E2B
   Tensor_G5 bundle: INT8, cache 640/1024/1536/4096). LiteRT-LM 0.20.0 has no runtime KV-cache quantization — the
@@ -103,7 +114,7 @@ never silently replaced by another one.
 * **Chat quick model switcher** with per-model backend, generation parameters and system prompt.
 * **Simpler backend ladder** and **target SoC from the bundle's LiteRT build stamp**.
 
-Full details: [Release notes v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) · [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) · [v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
+Full details: [Release notes v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) · [v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) · [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) · [v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
 
 ---
 
@@ -243,6 +254,7 @@ committed.
 | [Known limitations](docs/KNOWN_LIMITATIONS.md) | What is unverified, and what is by design |
 | [Test results](docs/TEST_RESULTS.md) | Build and unit test results |
 | [aapt2 on ARM64](docs/AAPT2_ARM64.md) | Building aapt2 natively for a linux-arm64 build host |
+| [Release notes v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) | What's new in v0.4.2 |
 | [Release notes v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) | What's new in v0.4.1 |
 | [Release notes v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) | What's new in v0.4.0 |
 | [Release notes v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) | What's new in v0.3.1 |

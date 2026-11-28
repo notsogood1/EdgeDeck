@@ -37,3 +37,9 @@ data class AppSettings(
     val defaultParams: GenerationParams = GenerationParams(),
     val defaultSystemPrompt: String = "",
 )
+
+/**
+ * Settings that EdgeDeck passes to the runtime only on CPU and GPU. On NPU the model's AOT-compiled context sizes and
+ * precision are used and EngineConfig.maxNumTokens / activationDataType are left unset.
+ */
+fun BackendKind.usesTunableContextAndPrecision(): Boolean = this != BackendKind.NPU

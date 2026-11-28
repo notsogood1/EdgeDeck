@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-What is unverified in EdgeDeck v0.2.0, what is limited by design, and what to expect from the build host.
+What is unverified in EdgeDeck v0.4.2, what is limited by design, and what to expect from the build host.
 
 ---
 
@@ -11,7 +11,7 @@ What is unverified in EdgeDeck v0.2.0, what is limited by design, and what to ex
 | Area | Limitation |
 | :--- | :--- |
 | **On-device testing** | None of any kind. The APK was built and unit-tested on a Raspberry Pi; it has not been installed on a phone |
-| **Tensor G5 TPU/NPU path** | Wiring: `Backend.NPU(nativeLibraryDir)` → `libLiteRt` 2.4.0 → `libLiteRtDispatch_GoogleTensor.so` 2.4.0 (extracted, `useLegacyPackaging`) → vendor `libedgetpu_litert.so`. Whether initialization succeeds on a Pixel 10 with the official bundle is unknown until tested |
+| **Tensor G5 TPU/NPU path** | Wiring: `Backend.NPU(nativeLibraryDir)` → `libLiteRt` 2.4.1 → `libLiteRtDispatch_GoogleTensor.so` 2.4.1 (extracted, `useLegacyPackaging`) → vendor `libedgetpu_litert.so`. v0.4.1 failed engine creation on a Pixel 10 with the official bundle (`litert_compiled_model.cc:578`) (the error comes from the text decoder's NPU executor, with a context override from Settings applied); v0.4.2 passes no context or activation precision on NPU. Its vision/audio encoders are NPU-compiled, so NPU encoders remain a valid choice. Whether v0.4.2 initializes is unverified until retested |
 | **In-app TPU hook telemetry** | **Unverified.** TPU tile time and energy come from the Google Tensor dispatch hooks (`LITERT_VENDOR_HOOK_ARGS`), which Google documents only for CLI tools. EdgeDeck sets the variable in-process before an NPU load and parses the dump files if they appear. If the dispatch library ignores it in an app, those metrics stay *Unavailable* |
 | **Hook setting changes** | The dispatch library may read `LITERT_VENDOR_HOOK_ARGS` once per process; toggling the setting may need an app restart |
 | **GPU availability** | Inferred from `libOpenCL.so` on vendor paths; the real GPU init result is only known after a load |
@@ -46,8 +46,9 @@ What is unverified in EdgeDeck v0.2.0, what is limited by design, and what to ex
 | **No automatic backend fallback** | A failed NPU/GPU init is shown as *Error*; the user picks another backend. The Chat quick switcher uses the model's remembered backend and does not fall back either |
 | **No bundled model** | The official Gemma 4 E2B Tensor_G5 bundle must be imported (3.2 GB; needs about 3.3 GB free for the app-private copy) |
 | **One engine at a time** | One loaded model; switching chats or models rebuilds the native conversation from stored history (re-prefill) |
-| **Text only** | Vision/audio inputs of Gemma 4 are not exposed |
 | **Settings** | Limited to options LiteRT-LM 0.20.0 accepts |
+| **NPU: no context or precision override** | On the NPU, `maxNumTokens` and `activationDataType` are not passed; the bundle's compiled context sizes and precision are used. Settings hides both while the preferred backend is NPU (a model loaded on NPU from the Library with another preferred backend also ignores them) |
+| **NPU encoders** | A vision/audio encoder runs on the NPU only if its section in the model file carries `DISPATCH_OP` (AOT-compiled). Otherwise an NPU choice uses LiteRT-LM's default (vision GPU, audio CPU), shown on Home after the load. Models imported before v0.4.2 are re-inspected once at app start; a load started before that finishes uses the old inspection |
 | **KV-cache quantization** | Not a runtime option in LiteRT-LM 0.20.0: the KV-cache element type lives in the model's prefill/decode signatures and is chosen at conversion (e.g. the official Tensor_G5 Gemma 4 E2B bundle is INT8). EdgeDeck shows it per model; "Activation precision" (`activationDataType`) is a different setting |
 
 ---

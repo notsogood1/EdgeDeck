@@ -193,6 +193,8 @@ data class EncoderPlan(
     val audioBackend: BackendKind?,
     /** EngineConfig.maxNumImages; set only together with [visionBackend]. */
     val maxNumImages: Int?,
+    /** Set when an encoder runs on a different backend than chosen in Settings, with the reason. */
+    val note: String? = null,
 ) {
     val support: EngineMediaSupport
         get() = EngineMediaSupport(vision = visionBackend != null, audio = audioBackend != null, maxNumImages = maxNumImages)
@@ -213,11 +215,46 @@ object EncoderPlanner {
     fun plan(inspection: ModelInspection?, settings: AppSettings): EncoderPlan {
         val vision = inspection?.modalities?.vision ?: inspection?.visionInput ?: false
         val audio = inspection?.modalities?.audio ?: inspection?.audioInput ?: false
+        val notes = mutableListOf<String>()
+        val visionBackend = if (vision) {
+            npuCheckedEncoder(inspection, settings.visionBackend, ModalityResolution::isVisionEncoder, "vision", VISION_DEFAULT, notes)
+        } else null
+        val audioBackend = if (audio) {
+            npuCheckedEncoder(inspection, settings.audioBackend, ModalityResolution::isAudioEncoder, "audio", AUDIO_DEFAULT, notes)
+        } else null
         return EncoderPlan(
-            visionBackend = settings.visionBackend.takeIf { vision },
-            audioBackend = settings.audioBackend.takeIf { audio },
+            visionBackend = visionBackend,
+            audioBackend = audioBackend,
             maxNumImages = settings.maxNumImages.coerceAtLeast(1).takeIf { vision },
+            note = notes.takeIf { it.isNotEmpty() }?.joinToString(" "),
         )
+    }
+
+    /** LiteRT-LM's documented encoder defaults. */
+    val VISION_DEFAULT = BackendKind.GPU
+    val AUDIO_DEFAULT = BackendKind.CPU
+
+    /**
+     * NPU for an encoder only when the model file's encoder section is AOT-compiled for the NPU (has `DISPATCH_OP`).
+     * Otherwise Backend.NPU would ask LiteRT to compile a plain TFLite encoder for the NPU at load time, which fails
+     * engine creation. (The official Tensor_G5 Gemma 4 E2B bundle's vision and audio encoders are NPU-compiled.)
+     * In that case the encoder uses LiteRT-LM's default backend and [notes] says so; it is shown with the loaded engine.
+     * Unknown (null) inspection data keeps the user's choice.
+     */
+    private fun npuCheckedEncoder(
+        inspection: ModelInspection?,
+        chosen: BackendKind,
+        isSection: (String) -> Boolean,
+        what: String,
+        default: BackendKind,
+        notes: MutableList<String>,
+    ): BackendKind {
+        if (chosen != BackendKind.NPU) return chosen
+        val compiled = inspection?.npuCompiledSections ?: return chosen
+        if (compiled.any(isSection)) return chosen
+        notes += "The ${what} encoder in this model file is not compiled for the NPU, so it runs on $default " +
+            "(LiteRT-LM's default) instead of the NPU chosen in Settings."
+        return default
     }
 
     /**

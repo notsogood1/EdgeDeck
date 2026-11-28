@@ -503,6 +503,11 @@ private fun InspectionRows(i: ModelInspection) {
         com.edgedeck.domain.ContextLimits.limitOf(i)?.let { "${it.maxTokens} tokens (${it.source.label})" }
             ?: "Unavailable (not readable from this file)",
     )
+    InfoRow(
+        "NPU-compiled",
+        i.npuCompiledSections?.let { if (it.isEmpty()) "None (no DISPATCH_OP section)" else it.joinToString(", ") }
+            ?: "Not inspected yet",
+    )
     InfoRow("Min runtime", i.minRuntimeVersion ?: "Unavailable")
     InfoRow(
         "Thinking",

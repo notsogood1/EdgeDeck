@@ -17,9 +17,18 @@ object ContextLimits {
     data class Limit(val maxTokens: Int, val source: LimitSource)
 
     /** What the engine will actually request. [clampedFrom] is set when the user's value exceeded the model limit. */
-    data class Decision(val maxNumTokens: Int?, val limit: Limit?, val clampedFrom: Int?) {
+    data class Decision(
+        val maxNumTokens: Int?,
+        val limit: Limit?,
+        val clampedFrom: Int?,
+        /** True when the backend is NPU and the context setting was deliberately not passed. */
+        val npuBuiltIn: Boolean = false,
+    ) {
         val note: String?
             get() = when {
+                npuBuiltIn ->
+                    "NPU: the model's built-in context sizes are used" +
+                        (limit?.let { " (up to ${it.maxTokens} tokens)" } ?: "") + "; the context setting applies to CPU and GPU only."
                 clampedFrom != null && limit != null ->
                     "Context $clampedFrom exceeds this model's maximum ${limit.maxTokens} (${limit.source.label}); using ${limit.maxTokens}."
                 maxNumTokens != null && limit == null ->
@@ -36,8 +45,13 @@ object ContextLimits {
         return trained
     }
 
-    fun decide(requested: Int?, inspection: ModelInspection?): Decision {
+    /**
+     * EngineConfig.maxNumTokens for a load. On [BackendKind.NPU] nothing is passed (null): NPU bundles are AOT-compiled
+     * for fixed context sizes and the runtime picks them itself, so the user's context setting applies to CPU/GPU only.
+     */
+    fun decide(requested: Int?, inspection: ModelInspection?, backend: BackendKind? = null): Decision {
         val limit = limitOf(inspection)
+        if (backend == BackendKind.NPU) return Decision(null, limit, null, npuBuiltIn = true)
         val want = requested?.takeIf { it > 0 } ?: return Decision(null, limit, null)
         return if (limit != null && want > limit.maxTokens) Decision(limit.maxTokens, limit, want) else Decision(want, limit, null)
     }

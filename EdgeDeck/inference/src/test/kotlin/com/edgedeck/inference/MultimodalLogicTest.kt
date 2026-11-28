@@ -165,6 +165,27 @@ class MultimodalLogicTest {
         assertEquals(1, EncoderPlanner.plan(inspection(true, false), AppSettings(maxNumImages = 0)).maxNumImages)
     }
 
+    @Test fun npuEncoderOnlyWhenSectionIsNpuCompiled() {
+        val npu = AppSettings(visionBackend = BackendKind.NPU, audioBackend = BackendKind.NPU)
+        // A bundle where only the text decoder carries DISPATCH_OP.
+        val g5 = inspection(true, true).copy(npuCompiledSections = listOf("tf_lite_prefill_decode"))
+        val plan = EncoderPlanner.plan(g5, npu)
+        assertEquals(BackendKind.GPU, plan.visionBackend)
+        assertEquals(BackendKind.CPU, plan.audioBackend)
+        assertTrue(plan.note!!.contains("vision encoder in this model file is not compiled for the NPU"))
+        assertTrue(plan.note!!.contains("audio encoder"))
+        // NPU-compiled encoders keep the NPU.
+        val compiled = inspection(true, true).copy(
+            npuCompiledSections = listOf("tf_lite_prefill_decode", "tf_lite_vision_encoder", "tf_lite_audio_encoder_hw"),
+        )
+        assertEquals(EncoderPlan(BackendKind.NPU, BackendKind.NPU, 4), EncoderPlanner.plan(compiled, npu))
+        // Not yet inspected: the user's choice is kept.
+        assertEquals(EncoderPlan(BackendKind.NPU, BackendKind.NPU, 4), EncoderPlanner.plan(inspection(true, true), npu))
+        // Non-NPU choices are never changed.
+        assertEquals(EncoderPlan(BackendKind.CPU, BackendKind.GPU, 4),
+            EncoderPlanner.plan(g5, AppSettings(visionBackend = BackendKind.CPU, audioBackend = BackendKind.GPU)))
+    }
+
     @Test fun encoderPlanSupport() {
         assertEquals(EngineMediaSupport(true, false, 3), EncoderPlan(BackendKind.GPU, null, 3).support)
         assertEquals(EngineMediaSupport.TEXT_ONLY, EncoderPlan.NONE.support)
