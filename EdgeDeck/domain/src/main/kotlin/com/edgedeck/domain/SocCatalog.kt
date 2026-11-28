@@ -204,7 +204,7 @@ object QualcommNpu {
     const val QNN_SYSTEM = "libQnnSystem.so"
     const val QNN_HTP_PREPARE = "libQnnHtpPrepare.so"
     const val VENDOR_FASTRPC_PATH = "/vendor/lib64/libcdsprpc.so"
-    const val DISPATCH_VERSION = "2.4.0"
+    const val DISPATCH_VERSION = "2.4.1"
     const val QNN_RUNTIME_VERSION = "2.52.0"
 
     /** System DSP library dirs appended after the app's native library dir in ADSP_LIBRARY_PATH. */

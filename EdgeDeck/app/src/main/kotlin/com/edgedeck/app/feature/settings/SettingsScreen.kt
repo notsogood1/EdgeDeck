@@ -275,8 +275,10 @@ private fun SystemPromptSection(saved: String, onSave: (String) -> Unit) {
 private fun AboutSection() {
     SectionCard(title = "About") {
         InfoRow("LiteRT-LM", "0.20.0")
-        InfoRow("LiteRT", "2.4.0")
-        InfoRow("Google Tensor dispatch", "2.4.0")
+        InfoRow("LiteRT", "2.4.1")
+        InfoRow("Google Tensor dispatch", "2.4.1")
+        InfoRow("Qualcomm dispatch", "2.4.1")
+        InfoRow("Qualcomm QNN runtime", "2.52.0")
         InfoRow("Tensor SDK", "v2.2")
         Text(
             "Inference runs on this device; no telemetry or analytics. Network is used only when you browse or download models from Hugging Face or check for EdgeDeck updates on GitHub. Models, chats and measurements stay on this device.",

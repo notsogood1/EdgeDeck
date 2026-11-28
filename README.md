@@ -14,7 +14,7 @@
   <img alt="API 31+" src="https://img.shields.io/badge/API-31%2B-555555?style=flat-square&labelColor=111111"/>
   <img alt="ABI: arm64-v8a" src="https://img.shields.io/badge/ABI-arm64--v8a-555555?style=flat-square&labelColor=111111"/>
   <img alt="LiteRT-LM 0.20.0" src="https://img.shields.io/badge/LiteRT--LM-0.20.0-555555?style=flat-square&labelColor=111111"/>
-  <img alt="LiteRT 2.4.0" src="https://img.shields.io/badge/LiteRT-2.4.0-555555?style=flat-square&labelColor=111111"/>
+  <img alt="LiteRT 2.4.1" src="https://img.shields.io/badge/LiteRT-2.4.1-555555?style=flat-square&labelColor=111111"/>
   <a href="https://github.com/notsogood1/EdgeDeck/releases/latest"><img alt="Latest GitHub release" src="https://img.shields.io/github/v/release/notsogood1/EdgeDeck?include_prereleases&style=flat-square&color=555555&labelColor=111111"/></a>
 </p>
 
@@ -31,7 +31,7 @@
 
 ### Latest release
 
-**Latest release: v0.3.0** — [release notes](docs/RELEASE_NOTES_v0.3.0.md) |
+**Latest release: v0.3.1** — [release notes](docs/RELEASE_NOTES_v0.3.1.md) |
 [download from GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases/latest) |
 [all releases](https://github.com/notsogood1/EdgeDeck/releases)
 
@@ -53,7 +53,12 @@ EdgeDeck reports what it can prove and nothing more. A backend is only shown as 
 runtime said so, a metric it cannot measure is shown as *Unavailable* (never 0), and a failed backend is
 never silently replaced by another one.
 
-### What's new in v0.3.0
+### What's new in v0.3.1
+
+* **Runtime update:** LiteRT 2.4.1 with the Google Tensor and Qualcomm dispatch runtimes 2.4.1 (ABI-checked against
+  LiteRT-LM 0.20.0); About screen lists all runtime versions.
+
+### v0.3.0
 
 * **Snapdragon support (Galaxy S26, SM8850):** one APK now carries both NPU paths and picks one at runtime from the
   device's SoC — Google Tensor TPU/NPU on the Pixel 10, Qualcomm Hexagon NPU on Snapdragon (LiteRT Qualcomm
@@ -77,7 +82,7 @@ never silently replaced by another one.
 * **Chat quick model switcher** with per-model backend, generation parameters and system prompt.
 * **Simpler backend ladder** and **target SoC from the bundle's LiteRT build stamp**.
 
-Full details: [Release notes v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
+Full details: [Release notes v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
 
 ---
 
@@ -217,6 +222,7 @@ committed.
 | [Known limitations](docs/KNOWN_LIMITATIONS.md) | What is unverified, and what is by design |
 | [Test results](docs/TEST_RESULTS.md) | Build and unit test results |
 | [aapt2 on ARM64](docs/AAPT2_ARM64.md) | Building aapt2 natively for a linux-arm64 build host |
+| [Release notes v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) | What's new in v0.3.1 |
 | [Release notes v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) | What's new in v0.3.0 |
 | [Release notes v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) | What's new in v0.2.1 |
 | [Release notes v0.2.0](docs/RELEASE_NOTES_v0.2.0.md) | What's new in v0.2.0 |

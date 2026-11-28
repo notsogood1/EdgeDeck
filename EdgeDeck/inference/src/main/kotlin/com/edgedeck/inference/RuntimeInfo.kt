@@ -5,7 +5,7 @@ import com.edgedeck.domain.QualcommNpu
 /** Versions bundled in the APK (must match gradle/libs.versions.toml). */
 object RuntimeInfo {
     const val LITERT_LM_VERSION = "0.20.0"
-    const val NPU_RUNTIME_VERSION = "2.4.0"
+    const val NPU_RUNTIME_VERSION = "2.4.1"
     const val NPU_DISPATCH_LIBRARY = "libLiteRtDispatch_GoogleTensor.so"
 
     /** com.google.ai.edge.litert:litert-npu-runtime-qualcomm (always bundled). */
