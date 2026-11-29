@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-Build and unit test results for EdgeDeck v0.5.2 on the Raspberry Pi 4 build host, plus what was not run.
+Build and unit test results for EdgeDeck v0.5.3 on the Raspberry Pi 4 build host, plus what was not run.
 All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, no device.
 
 ---
@@ -22,7 +22,7 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 
 | Property | Value |
 | :--- | :--- |
-| Package | `com.edgedeck.app` 0.5.2 (versionCode 13) |
+| Package | `com.edgedeck.app` 0.5.3 (versionCode 14) |
 | SDK levels | minSdk 31, targetSdk 37, compileSdk 37.2 |
 | ABI | `arm64-v8a` only |
 | Signing | Release key, APK Signature Scheme v2 + v3 |
@@ -32,9 +32,9 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 
 | Property | Value |
 | :--- | :--- |
-| File | `EdgeDeck-v0.5.2.apk` (release build) |
-| Size | 136,081,325 bytes |
-| SHA-256 | `11c9722a109e0ac151233e1737f79214d9cbf32a95c09cfc32e23700fd088b0e` |
+| File | `EdgeDeck-v0.5.3.apk` (release build) |
+| Size | 136,081,237 bytes |
+| SHA-256 | `17b45687967021675eb4babefdc15ab32418a3fb334a1178add856084d53ab07` |
 | Signing certificate SHA-256 | `ec36495d9802860840d5039eca5ef7cd2c2105cba7a7250317a374ec63a7d483` (CN=EdgeDeck, O=EdgeDeck) |
 | `apksigner verify` | Verifies (APK Signature Scheme v3; v2 not required at minSdk 31) |
 
@@ -130,6 +130,12 @@ mode all pass (`toolchain/aapt2-build/smoketest.log`). AGP 9.5.3 uses it for the
 
 No inference result or metric in these docs comes from a device. The steps to collect them are in
 [Pixel 10 install](PIXEL10_INSTALL.md).
+
+---
+
+## Previous: v0.5.2 (2026-11-29)
+
+444 unit tests passing; `EdgeDeck-v0.5.2.apk`, 136,081,325 bytes, SHA-256 `11c9722a109e0ac151233e1737f79214d9cbf32a95c09cfc32e23700fd088b0e`.
 
 ---
 

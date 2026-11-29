@@ -1,20 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- EdgeDeck mark: three cards seen edge-on, rising like a deck being dealt. An original design that nods to
+     LiteRT (the app's runtime) with ascending diagonal strokes; straight, square-ended and monochrome. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- E -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M30,36h18v5h-13v10.5h10v5h-10v10.5h13v5h-18z" />
-    <!-- D -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M54,36H66C73,36 78,44 78,54C78,64 73,72 66,72H54Z M59,41V67H66C70,67 73,61 73,54C73,47 70,41 66,41Z" />
-    <!-- deck rule -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M30,76h48v2h-48z" />
+    <path android:fillColor="#FF8A8A8A" android:pathData="M38.38,47.21 L53.91,32.19 L48.91,27.02 L33.37,42.02 Z" />
+    <path android:fillColor="#FFC4C4C4" android:pathData="M38.38,64.09 L64.27,39.09 L59.27,33.90 L33.37,58.91 Z" />
+    <path android:fillColor="#FFF2F2F2" android:pathData="M38.38,80.98 L74.63,45.97 L69.62,40.79 L33.37,75.81 Z" />
 </vector>

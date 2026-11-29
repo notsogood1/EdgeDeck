@@ -31,7 +31,7 @@
 
 ### Latest release
 
-**Latest release: v0.5.2** — [release notes](docs/RELEASE_NOTES_v0.5.2.md) |
+**Latest release: v0.5.3** — [release notes](docs/RELEASE_NOTES_v0.5.3.md) |
 [download from GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases/latest) |
 [all releases](https://github.com/notsogood1/EdgeDeck/releases)
 
@@ -53,7 +53,13 @@ EdgeDeck reports what it can prove and nothing more. A backend is only shown as 
 runtime said so, a metric it cannot measure is shown as *Unavailable* (never 0), and a failed backend is
 never silently replaced by another one.
 
-### What's new in v0.5.2
+### What's new in v0.5.3
+
+* **New app icon:** three cards seen edge-on, rising like a deck being dealt. It's an original mark that nods to
+  LiteRT, the runtime EdgeDeck is built on, with ascending diagonal strokes, kept in EdgeDeck's monochrome style.
+  Used for the launcher (including themed icons), the splash screen, the notification and this README.
+
+### v0.5.2
 
 * **Warns about web builds** ([#13](https://github.com/notsogood1/EdgeDeck/issues/13)): `gemma-4-E4B-it-gpu.litertlm`
   is the LiteRT-LM.js (WebGPU) build, with a GPU Artisan text decoder, and gave garbled replies on a Pixel 10. EdgeDeck
@@ -165,7 +171,7 @@ never silently replaced by another one.
 * **Chat quick model switcher** with per-model backend, generation parameters and system prompt.
 * **Simpler backend ladder** and **target SoC from the bundle's LiteRT build stamp**.
 
-Full details: [Release notes v0.5.2](docs/RELEASE_NOTES_v0.5.2.md) · [v0.5.1](docs/RELEASE_NOTES_v0.5.1.md) · [v0.5.0](docs/RELEASE_NOTES_v0.5.0.md) · [v0.4.4](docs/RELEASE_NOTES_v0.4.4.md) · [v0.4.3](docs/RELEASE_NOTES_v0.4.3.md) · [v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) · [v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) · [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) · [v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
+Full details: [Release notes v0.5.3](docs/RELEASE_NOTES_v0.5.3.md) · [v0.5.2](docs/RELEASE_NOTES_v0.5.2.md) · [v0.5.1](docs/RELEASE_NOTES_v0.5.1.md) · [v0.5.0](docs/RELEASE_NOTES_v0.5.0.md) · [v0.4.4](docs/RELEASE_NOTES_v0.4.4.md) · [v0.4.3](docs/RELEASE_NOTES_v0.4.3.md) · [v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) · [v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) · [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) · [v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
 
 ---
 
@@ -305,6 +311,7 @@ committed.
 | [Known limitations](docs/KNOWN_LIMITATIONS.md) | What is unverified, and what is by design |
 | [Test results](docs/TEST_RESULTS.md) | Build and unit test results |
 | [aapt2 on ARM64](docs/AAPT2_ARM64.md) | Building aapt2 natively for a linux-arm64 build host |
+| [Release notes v0.5.3](docs/RELEASE_NOTES_v0.5.3.md) | What's new in v0.5.3 |
 | [Release notes v0.5.2](docs/RELEASE_NOTES_v0.5.2.md) | What's new in v0.5.2 |
 | [Release notes v0.5.1](docs/RELEASE_NOTES_v0.5.1.md) | What's new in v0.5.1 |
 | [Release notes v0.5.0](docs/RELEASE_NOTES_v0.5.0.md) | What's new in v0.5.0 |
