@@ -318,6 +318,7 @@ committed.
 | [Release notes v0.4.4](docs/RELEASE_NOTES_v0.4.4.md) | What's new in v0.4.4 |
 | [Release notes v0.4.3](docs/RELEASE_NOTES_v0.4.3.md) | What's new in v0.4.3 |
 | [Third-party notices](THIRD_PARTY_NOTICES.md) | Licenses of bundled libraries |
+| [How EdgeDeck works](docs/HOW_IT_WORKS.md) | Plain-language guide to the codebase: modules, model pipeline, backends and NPU dispatch, chat flow, context/KV cache, media and Live mode, background work, settings, build and release, open questions |
 | [Converting your own model](docs/CUSTOM_MODELS.md) | Non-Google vision model (LFM2-VL) to `.litertlm`: Kaggle notebook, context size, what isn't possible |
 | [Release notes v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) | What's new in v0.4.2 |
 | [Release notes v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) | What's new in v0.4.1 |
