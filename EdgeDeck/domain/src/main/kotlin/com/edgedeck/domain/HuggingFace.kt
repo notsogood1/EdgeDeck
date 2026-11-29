@@ -109,16 +109,37 @@ sealed interface HfDownloadProgress {
     /** The verified file is going through the library import pipeline. */
     data class Importing(val state: ImportState) : HfDownloadProgress
 
+    /**
+     * The connection failed; the partial file is kept and the download resumes by itself (HTTP Range) after
+     * [delaySeconds]. [attempt] of [maxAttempts] automatic retries.
+     */
+    data class Retrying(
+        val attempt: Int,
+        val maxAttempts: Int,
+        val delaySeconds: Int,
+        val reason: String,
+        val bytesOnDisk: Long,
+        val totalBytes: Long?,
+    ) : HfDownloadProgress
+
     /** Stopped by the user; [bytesOnDisk] bytes are kept for resuming. */
     data class Paused(val bytesOnDisk: Long, val totalBytes: Long?) : HfDownloadProgress
 
     data class Done(val entry: ModelEntry) : HfDownloadProgress
 
     /** [partialKept] = a partial file remains and the download can be resumed. */
-    data class Failed(val message: String, val partialKept: Boolean) : HfDownloadProgress
+    data class Failed(
+        val message: String,
+        val partialKept: Boolean,
+        /** A network error during the transfer: the download manager resumes it by itself after a backoff. */
+        val retryable: Boolean = false,
+    ) : HfDownloadProgress
 }
 
-/** Process-wide download coordinator (downloads survive leaving the screen, not process death). */
+/**
+ * Process-wide download coordinator. Downloads survive leaving the screen and, with the app's foreground service,
+ * leaving the app; after process death the partial file stays and can be resumed.
+ */
 interface HfDownloads {
     /** Latest progress of each file started (or stopped) in this process. */
     val progress: StateFlow<Map<HfFileKey, HfDownloadProgress>>

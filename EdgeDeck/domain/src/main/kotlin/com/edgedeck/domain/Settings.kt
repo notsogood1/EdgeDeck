@@ -34,6 +34,11 @@ data class AppSettings(
      * not KV-cache quantization — the KV-cache type is fixed in the model file.
      */
     val activationPrecision: String? = null,
+    /**
+     * Optional: unload the model after this many minutes in the background, counted only once no download, import
+     * or generation is running (issue #4). null = never (default): leaving the app keeps the model loaded.
+     */
+    val backgroundUnloadMinutes: Int? = null,
     val defaultParams: GenerationParams = GenerationParams(),
     val defaultSystemPrompt: String = "",
 )

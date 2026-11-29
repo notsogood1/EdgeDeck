@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon: the launcher's monochrome "ED" mark, cropped to its bounds. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="56"
+    android:viewportHeight="56">
+    <group android:translateX="-26" android:translateY="-29">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M30,36h18v5h-13v10.5h10v5h-10v10.5h13v5h-18z" />
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+            android:pathData="M54,36H66C73,36 78,44 78,54C78,64 73,72 66,72H54Z M59,41V67H66C70,67 73,61 73,54C73,47 70,41 66,41Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M30,76h48v2h-48z" />
+    </group>
+</vector>

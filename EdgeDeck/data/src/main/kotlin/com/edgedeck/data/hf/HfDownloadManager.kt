@@ -21,9 +21,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * [HfDownloads] that runs downloads in an application-lifetime [scope], so they continue while
- * the user leaves the Library screen. One download runs at a time. Downloads stop with the process
- * (there is no foreground service); the partial file stays and can be resumed.
+ * [HfDownloads] that runs downloads in an application-lifetime [scope], so they continue while the user leaves the
+ * Library screen; the app's foreground service keeps the process alive while one runs. One download runs at a time.
+ * A dropped connection (IOException with a partial file kept) resumes by itself with HTTP Range after a backoff, up
+ * to five times. After process death the partial file stays and can be resumed from the Library.
  */
 class HfDownloadManager(
     private val downloader: HfFileDownloader,
@@ -51,8 +52,45 @@ class HfDownloadManager(
     }
 
     private suspend fun runDownload(key: HfFileKey, repoId: String, file: HfModelFile) {
+        var attempt = 0
+        while (true) {
+            val outcome = runOnce(key, repoId, file)
+            if (outcome !is Outcome.Retryable) return
+            // A dropped connection with a partial file kept: resume by itself after a backoff.
+            attempt++
+            if (attempt > RETRY_DELAYS_S.size) {
+                set(key, HfDownloadProgress.Failed(
+                    "Download failed after ${RETRY_DELAYS_S.size} automatic retries: ${outcome.reason}",
+                    partialKept = true,
+                ))
+                return
+            }
+            val wait = RETRY_DELAYS_S[attempt - 1]
+            set(key, HfDownloadProgress.Retrying(attempt, RETRY_DELAYS_S.size, wait, outcome.reason, outcome.kept, file.sizeBytes))
+            try {
+                kotlinx.coroutines.delay(wait * 1_000L)
+            } catch (e: CancellationException) {
+                set(key, HfDownloadProgress.Paused(outcome.kept, file.sizeBytes))
+                throw e
+            }
+        }
+    }
+
+    private sealed interface Outcome {
+        data object Finished : Outcome
+        data class Retryable(val reason: String, val kept: Long) : Outcome
+    }
+
+    private suspend fun runOnce(key: HfFileKey, repoId: String, file: HfModelFile): Outcome {
         try {
-            downloader.download(repoId, file).collect { set(key, it) }
+            var last: HfDownloadProgress? = null
+            downloader.download(repoId, file).collect { last = it; set(key, it) }
+            val end = last
+            if (end is HfDownloadProgress.Failed && end.retryable && end.partialKept) {
+                val kept = withContext(NonCancellable) { downloader.bytesOnDisk(key) } ?: 0L
+                if (kept > 0L) return Outcome.Retryable(end.message, kept)
+            }
+            return Outcome.Finished
         } catch (e: CancellationException) {
             withContext(NonCancellable) {
                 val kept = downloader.bytesOnDisk(key)
@@ -68,7 +106,11 @@ class HfDownloadManager(
             throw e
         } catch (e: Exception) {
             val kept = withContext(NonCancellable) { downloader.bytesOnDisk(key) }
+            if (e is java.io.IOException && (kept ?: 0L) > 0L && _progress.value[key] !is HfDownloadProgress.Importing) {
+                return Outcome.Retryable(e.describe(), kept!!)
+            }
             set(key, HfDownloadProgress.Failed("Download failed: ${e.describe()}", partialKept = (kept ?: 0L) > 0L))
+            return Outcome.Finished
         }
     }
 
@@ -88,6 +130,11 @@ class HfDownloadManager(
     override fun dismiss(key: HfFileKey) {
         if (synchronized(lock) { jobs[key]?.isCompleted == false }) return
         _progress.update { it - key }
+    }
+
+    private companion object {
+        /** Waits before each automatic resume after a dropped connection. */
+        val RETRY_DELAYS_S = intArrayOf(5, 15, 30, 60, 120)
     }
 
     private fun set(key: HfFileKey, value: HfDownloadProgress) {

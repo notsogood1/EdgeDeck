@@ -82,7 +82,11 @@ class ChatViewModel(
     private val checker: CompatibilityChecker,
     private val deviceProbe: DeviceProbe,
     private val attachmentStore: AttachmentStore,
+    /** Where generations run; the app passes an application-scoped host so they outlive this ViewModel. */
+    private val host: com.edgedeck.app.work.GenerationHost = com.edgedeck.app.work.GenerationHost(),
 ) : ViewModel() {
+
+    private val runScope: kotlinx.coroutines.CoroutineScope get() = host.scope ?: viewModelScope
 
     internal var clock: () -> Long = { System.currentTimeMillis() }
     internal var newId: () -> String = { UUID.randomUUID().toString() }
@@ -115,10 +119,10 @@ class ChatViewModel(
 
     val selectedConversationId: StateFlow<String?> = selectedId.asStateFlow()
 
-    private val _streaming = MutableStateFlow<StreamingMessage?>(null)
+    private val _streaming = host.streaming
     val streaming: StateFlow<StreamingMessage?> = _streaming.asStateFlow()
 
-    private val _generating = MutableStateFlow(false)
+    private val _generating = host.generating
     val generating: StateFlow<Boolean> = _generating.asStateFlow()
 
     private val _loadInFlight = MutableStateFlow(false)
@@ -290,8 +294,12 @@ class ChatViewModel(
         }
     }
 
-    private var generationJob: Job? = null
-    @Volatile private var stopRequested = false
+    private var generationJob: Job?
+        get() = host.job
+        set(value) { host.job = value }
+    private var stopRequested: Boolean
+        get() = host.stopRequested
+        set(value) { host.stopRequested = value }
 
     /** Binds the screen's route argument. null => most recent conversation, or the "New chat" state. */
     fun bind(conversationId: String?) {
@@ -521,7 +529,9 @@ class ChatViewModel(
         pendingByConversation.update { it - conversation!!.id }
         _generating.value = true
         stopRequested = false
-        generationJob = viewModelScope.launch {
+        host.conversationTitle = conversation!!.title
+        host.stopper = { stop() }
+        generationJob = runScope.launch {
             try {
                 runGeneration(conversation!!, text.trim(), ready, attachments)
             } finally {
@@ -538,7 +548,7 @@ class ChatViewModel(
         val job = generationJob ?: return
         stopRequested = true
         engine.stop()
-        viewModelScope.launch {
+        runScope.launch {
             delay(stopGraceMs)
             if (job.isActive) job.cancel()
         }

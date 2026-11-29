@@ -164,6 +164,21 @@ private fun EngineSection(s: AppSettings, update: ((AppSettings) -> AppSettings)
             HorizontalDivider(color = Carbon.Steel)
         }
         Setting(
+            title = "Unload model in the background",
+            explanation = "Off by default: leaving EdgeDeck keeps the model loaded, and a download, import or reply in " +
+                "progress keeps going (with a notification) and finishes. If you pick a time, the model's memory is " +
+                "freed after that long in the background, counted only once nothing is running.",
+            trailing = {
+                OptionDropdown(
+                    options = BackgroundUnloadOptions,
+                    selected = s.backgroundUnloadMinutes,
+                    onSelect = { v -> update { it.copy(backgroundUnloadMinutes = v) } },
+                    label = ::backgroundUnloadLabel,
+                )
+            },
+        )
+        HorizontalDivider(color = Carbon.Steel)
+        Setting(
             title = "Runtime cache directory",
             explanation = "EngineConfig.cacheDir: lets LiteRT-LM cache compiled artifacts in app storage to speed up reloads.",
             note = NEXT_LOAD,
@@ -358,6 +373,20 @@ private fun AboutSection() {
     SectionCard(title = "About") {
         androidx.compose.material3.OutlinedButton(onClick = { com.edgedeck.app.feature.intro.IntroState.visible = true }) {
             Text("How to use EdgeDeck")
+        }
+        val crashLog = org.koin.compose.koinInject<com.edgedeck.app.crash.CrashLog>()
+        var showCrashes by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+        var reports by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(emptyList<com.edgedeck.app.crash.CrashLog.Report>()) }
+        androidx.compose.material3.OutlinedButton(onClick = { reports = crashLog.all(); showCrashes = true }) {
+            Text("Crash log")
+        }
+        if (showCrashes) {
+            com.edgedeck.app.crash.CrashReportsDialog(
+                reports = reports,
+                title = "Crash log",
+                onDismiss = { showCrashes = false },
+                onClear = { crashLog.clear(); reports = emptyList() },
+            )
         }
         InfoRow("LiteRT-LM", "0.20.0")
         InfoRow("LiteRT", "2.4.1")

@@ -9,15 +9,19 @@
     <!-- Multimodal chat and live mode (v0.4.0): requested at runtime only when the user taps camera / mic. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Downloads, imports and replies keep running when you leave the app (WorkService): foreground service with a
+         progress notification, a partial wake lock (screen off) and a Wi-Fi lock during downloads. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- androidx.work (pulled in by com.google.ai.edge.litert:litert-api) merges these; EdgeDeck
          schedules no background work, so they are removed. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" tools:node="remove" />
 
     <application
         android:name=".EdgeDeckApp"
@@ -42,6 +46,15 @@
             android:name="libedgetpu_client.google.so"
             android:required="false" />
 
+
+        <service
+            android:name="com.edgedeck.app.work.WorkService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="On-device LLM inference: finishes a chat reply the user started after they leave the app" />
+        </service>
 
         <!-- Camera captures (TakePicture) are written to cacheDir/camera and then copied into app storage. -->
         <provider

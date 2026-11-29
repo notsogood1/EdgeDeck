@@ -67,7 +67,11 @@ class LibraryViewModel(
     private val deviceProbe: DeviceProbe,
     private val session: SessionController,
     private val modelSettings: ModelSettingsRepository,
+    /** App-scoped in the app so imports outlive this screen; defaults to this ViewModel's scope (tests). */
+    imports: com.edgedeck.app.work.ImportManager? = null,
 ) : ViewModel() {
+
+    private val imports: com.edgedeck.app.work.ImportManager = imports ?: com.edgedeck.app.work.ImportManager(library, viewModelScope)
 
     private val deviceProfile: Result<DeviceProfile> by lazy { runCatching { deviceProbe.profile() } }
 
@@ -97,8 +101,7 @@ class LibraryViewModel(
     val settings: StateFlow<AppSettings?> =
         settingsRepository.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private val _import = MutableStateFlow<ImportUi?>(null)
-    val importUi: StateFlow<ImportUi?> = _import.asStateFlow()
+    val importUi: StateFlow<ImportUi?> get() = imports.state
 
     private val _reinspecting = MutableStateFlow<Set<String>>(emptySet())
     val reinspecting: StateFlow<Set<String>> = _reinspecting.asStateFlow()
@@ -110,7 +113,6 @@ class LibraryViewModel(
     /** Conversation ids to navigate to after "Start chat". */
     val openChat: Flow<String> = _openChat.receiveAsFlow()
 
-    private var importJob: Job? = null
 
     private fun evaluate(entry: ModelEntry): ModelItem {
         val profile = deviceProfile.getOrElse { e ->
@@ -124,41 +126,12 @@ class LibraryViewModel(
 
     // ---- Import -------------------------------------------------------------------------
 
-    fun startImport(uri: String) {
-        if (importJob?.isActive == true) return
-        _import.value = ImportUi.Running(ImportPhase.Starting)
-        importJob = viewModelScope.launch {
-            try {
-                var terminal = false
-                library.import(uri).collect { state ->
-                    val ui = state.toImportUi(_import.value)
-                    _import.value = ui
-                    if (ui.isTerminal) terminal = true
-                }
-                if (!terminal) _import.value = ImportUi.Failed("Import ended without a result from the repository.")
-            } catch (ce: CancellationException) {
-                markCancelled()
-                throw ce
-            } catch (t: Throwable) {
-                _import.value = ImportUi.Failed(t.message ?: t::class.java.simpleName)
-            }
-        }
-    }
+    fun startImport(uri: String, displayName: String? = null) = imports.start(uri, displayName)
 
-    /** Cancels the import job; the repository removes partial files when its flow is cancelled. */
-    fun cancelImport() {
-        val job = importJob ?: return
-        job.cancel()
-        markCancelled()
-    }
+    /** Cancels the import; the repository removes partial files when its flow is cancelled. */
+    fun cancelImport() = imports.cancel()
 
-    private fun markCancelled() {
-        _import.update { if (it is ImportUi.Running) ImportUi.Cancelled else it }
-    }
-
-    fun dismissImportResult() {
-        _import.update { if (it is ImportUi.Running) it else null }
-    }
+    fun dismissImportResult() = imports.dismiss()
 
     // ---- Engine -------------------------------------------------------------------------
 

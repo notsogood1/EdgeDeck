@@ -120,8 +120,10 @@ class HfFileDownloader(
             }
             val record = recordFor(sha, size)
             val part = records.partFile(record)
+            var transferring = true
             try {
                 val failure = downloadAndVerify(record, part)
+                transferring = false
                 if (failure != null) {
                     persistBytes(record, part)
                     out.send(failure)
@@ -133,7 +135,8 @@ class HfFileDownloader(
                 throw e
             } catch (e: IOException) {
                 withContext(NonCancellable) { persistBytes(record, part) }
-                out.send(failed(networkErrorMessage(e, hostOf(url)), part.isFile && part.length() > 0))
+                val kept = part.isFile && part.length() > 0
+                out.send(HfDownloadProgress.Failed(networkErrorMessage(e, hostOf(url)), kept, retryable = transferring && kept))
             } catch (e: Exception) {
                 withContext(NonCancellable) { persistBytes(record, part) }
                 out.send(failed("Download failed: ${e.describe()}", part.isFile && part.length() > 0))

@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-What is unverified in EdgeDeck v0.4.4, what is limited by design, and what to expect from the build host.
+What is unverified in EdgeDeck v0.5.0, what is limited by design, and what to expect from the build host.
 
 ---
 
@@ -22,6 +22,8 @@ What is unverified in EdgeDeck v0.4.4, what is limited by design, and what to ex
 | **Snapdragon / Galaxy S26 (v0.3.0)** | Not tested on an S26. Unverified: the exact `Build.SOC_MANUFACTURER`/`SOC_MODEL` strings (EdgeDeck accepts "QTI"/"Qualcomm" and `SM8850` incl. "-Ax" variant suffixes), that the app can open `/vendor/lib64/libcdsprpc.so`, that the bundled QNN runtime loads from the app with `ADSP_LIBRARY_PATH` set to the app's native library dir, and NPU execution of the published `Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm`. Adreno GPU/CPU use the same paths as on the Pixel |
 | **Images / audio (v0.4.0)** | Not tested on a phone. Whether a given bundle's vision/audio encoders initialize on the chosen encoder backend (default vision GPU, audio CPU), and whether the runtime accepts an empty text part before media (sent when the user types nothing), is unverified |
 | **Live mode (v0.4.0)** | Not tested on a phone. Turn detection is a simple energy-based voice detector; replies are spoken by the phone's TextToSpeech engine (EdgeDeck prefers an offline voice and shows which is used; the engine itself decides whether a non-offline voice uses the network). Barge-in can be triggered by speaker echo on devices without echo cancellation |
+| **Background work (v0.5.0)** | Not tested on a phone. Downloads, imports and replies run in the app process; a foreground service (dataSync for downloads/imports, specialUse for a reply) keeps it alive, with a partial wake lock and a Wi-Fi lock during downloads. Android 15+ limits dataSync services to about 6 h a day: EdgeDeck then pauses downloads (partial kept). If the process is killed anyway, a partial download can be resumed from the Library; an interrupted import or reply cannot and must be restarted. Without the notification permission (Android 13+) the work still runs, but its notification is hidden |
+| **Crash log (v0.5.0)** | Java/Kotlin crashes are saved with the stack trace. Native crashes, ANRs and in-use kills come from Android's exit records on the next start; for native crashes only the readable strings of the tombstone are shown (signal, abort message, symbols), not a symbolized backtrace |
 | **Qualcomm NPU models** | Only bundles AOT-compiled for the device's exact SoC run on its NPU (SM8850 for the US S26); SM8750/SM8650/SM8550 bundles are for other Hexagon generations |
 
 ---
@@ -30,6 +32,7 @@ What is unverified in EdgeDeck v0.4.4, what is limited by design, and what to ex
 
 | Topic | Limitation |
 | :--- | :--- |
+| **Background permissions (v0.5.0)** | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `FOREGROUND_SERVICE_SPECIAL_USE`, `WAKE_LOCK` and `POST_NOTIFICATIONS` are declared for the background work service. v0.2.1 had removed `WAKE_LOCK` and the foreground-service permissions while slimming the manifest after the Play Protect flag (which was caused by in-app installation, still absent). Whether Play Protect reacts to them is untested |
 | **`INTERNET` permission** | Present from v0.2.0, used only for user-initiated actions: Hugging Face browse/download and the GitHub Releases update check (or a check on start, if the user opts in). No telemetry, analytics or background traffic, but the permission itself is granted at install like for any Android app |
 | **Signing key continuity** | In-place updates require every future release to be signed with the same release key as v0.2.0. If that key were lost, users would have to uninstall and reinstall (losing app data). Android itself refuses an update signed with a different key |
 | **v0.1.0 → v0.2.0** | v0.1.0 was a debug build (`com.edgedeck.app.debug`, debug key). It cannot update in place to `com.edgedeck.app`; a one-time install of the release build is needed. The apps coexist and do not share data, so models must be imported again |

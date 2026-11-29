@@ -85,13 +85,15 @@ fun HfDownloadProgress.isRunning(): Boolean = when (this) {
     is HfDownloadProgress.Downloading,
     HfDownloadProgress.Verifying,
     is HfDownloadProgress.Importing,
+    is HfDownloadProgress.Retrying,
     -> true
     is HfDownloadProgress.Paused, is HfDownloadProgress.Done, is HfDownloadProgress.Failed -> false
 }
 
 /** Only the transfer itself can be cancelled (and resumed later). */
 fun HfDownloadProgress.isCancellable(): Boolean = when (this) {
-    HfDownloadProgress.Preparing, is HfDownloadProgress.CheckingPartial, is HfDownloadProgress.Downloading -> true
+    HfDownloadProgress.Preparing, is HfDownloadProgress.CheckingPartial, is HfDownloadProgress.Downloading,
+    is HfDownloadProgress.Retrying -> true
     else -> false
 }
 
@@ -99,6 +101,7 @@ fun HfDownloadProgress.isCancellable(): Boolean = when (this) {
 fun HfDownloadProgress.fraction(): Float? = when (this) {
     is HfDownloadProgress.CheckingPartial -> ratio(bytesHashed, totalBytes)
     is HfDownloadProgress.Downloading -> ratio(bytesDone, totalBytes)
+    is HfDownloadProgress.Retrying -> totalBytes?.let { ratio(bytesOnDisk, it) }
     else -> null
 }
 
@@ -125,6 +128,8 @@ fun HfDownloadProgress.statusText(): String = when (this) {
         is ImportState.Failed -> s.message
         ImportState.Cancelled -> "cancelled"
     }
+    is HfDownloadProgress.Retrying ->
+        "Connection lost ($reason) · ${formatBytes(bytesOnDisk)} kept · resuming in $delaySeconds s (retry $attempt of $maxAttempts)"
     is HfDownloadProgress.Paused ->
         "Paused · ${formatBytes(bytesOnDisk)} of ${formatSize(totalBytes)} kept for resuming"
     is HfDownloadProgress.Done -> buildString {

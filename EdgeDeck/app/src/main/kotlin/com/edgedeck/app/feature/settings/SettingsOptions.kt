@@ -48,3 +48,12 @@ fun AppSettings.normalized(): AppSettings = copy(
     nativeLogSeverity = nativeLogSeverity.takeIf { it in NativeLogSeverities } ?: "ERROR",
     defaultParams = defaultParams.validated(),
 )
+
+/** Settings → Unload model in the background (minutes); null = never. */
+val BackgroundUnloadOptions: List<Int?> = listOf(null, 1, 5, 10, 30, 60)
+
+fun backgroundUnloadLabel(value: Int?): String = when (value) {
+    null -> "Never"
+    1 -> "After 1 min"
+    else -> "After $value min"
+}

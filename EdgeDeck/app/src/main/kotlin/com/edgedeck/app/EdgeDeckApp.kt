@@ -9,6 +9,8 @@ import com.edgedeck.data.attachments.AttachmentStore
 import com.edgedeck.data.attachments.attachmentModule
 import com.edgedeck.app.feature.live.liveModule
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.edgedeck.data.di.dataModule
 import com.edgedeck.data.library.DataStoreModelLibraryRepository
 import com.edgedeck.data.modelsettings.modelSettingsModule
@@ -35,12 +37,17 @@ class EdgeDeckApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // First: record uncaught exceptions to a file shown on the next start.
+        val crashLog = com.edgedeck.app.crash.CrashLog(this).also { it.installHandler() }
         // Backend labels depend on the SoC vendor (Tensor / Snapdragon); Build.SOC_* are constants.
         DeviceSocHolder.soc = SocCatalog.identify(Build.SOC_MANUFACTURER.orEmpty(), Build.SOC_MODEL.orEmpty())
         startKoin {
             androidContext(this@EdgeDeckApp)
-            modules(dataModule, attachmentModule, modelSettingsModule, inferenceModule, appModule, libraryChatModule, updateModule, updateUiModule, huggingFaceModule, huggingFaceUiModule, liveModule)
+            modules(dataModule, attachmentModule, modelSettingsModule, inferenceModule, appModule, libraryChatModule, updateModule, updateUiModule, huggingFaceModule, huggingFaceUiModule, liveModule,
+                com.edgedeck.app.work.workModule, org.koin.dsl.module { single { crashLog } })
         }
+        appScope.launch { crashLog.collectExitReasons() }
+        startBackgroundWork()
         // Update check at launch only if the user opted in (no-op otherwise).
         get<UpdateManager>().checkOnLaunchIfEnabled()
         // Library recovery: remove partial imports from a killed process, re-adopt orphaned model files.
@@ -65,6 +72,27 @@ class EdgeDeckApp : Application() {
                 runCatching { store.cleanupUnreferenced() }
                     .onSuccess { if (it > 0) Log.i(TAG, "Attachment cleanup: removed $it unreferenced files") }
                     .onFailure { Log.w(TAG, "Attachment cleanup failed", it) }
+            }
+        }
+    }
+
+    /**
+     * Downloads, imports and generations keep running when the user leaves the app: the foreground service is started
+     * whenever work becomes active (always while the app is visible, since the user just started it). The idle unload
+     * (issue #4) waits until nothing is running.
+     */
+    private fun startBackgroundWork() {
+        com.edgedeck.app.work.WorkService.createChannel(this)
+        val work = get<com.edgedeck.app.work.BackgroundWork>()
+        val idle = get<com.edgedeck.app.work.IdleUnloader>()
+        idle.start()
+        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = idle.setForeground(true)
+            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) = idle.setForeground(false)
+        })
+        kotlinx.coroutines.MainScope().launch {
+            work.items.map { it.isNotEmpty() }.distinctUntilChanged().collect { active ->
+                if (active) com.edgedeck.app.work.WorkService.ensureRunning(this@EdgeDeckApp)
             }
         }
     }
