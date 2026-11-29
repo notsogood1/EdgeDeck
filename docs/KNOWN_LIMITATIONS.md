@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-What is unverified in EdgeDeck v0.5.3, what is limited by design, and what to expect from the build host.
+What is unverified in EdgeDeck v0.5.4, what is limited by design, and what to expect from the build host.
 
 ---
 
@@ -25,6 +25,7 @@ What is unverified in EdgeDeck v0.5.3, what is limited by design, and what to ex
 | **Background work (v0.5.0)** | Not tested on a phone. Downloads, imports and replies run in the app process; a foreground service (dataSync for downloads/imports, specialUse for a reply) keeps it alive, with a partial wake lock and a Wi-Fi lock during downloads. Android 15+ limits dataSync services to about 6 h a day: EdgeDeck then pauses downloads (partial kept). If the process is killed anyway, a partial download can be resumed from the Library; an interrupted import or reply cannot and must be restarted. Without the notification permission (Android 13+) the work still runs, but its notification is hidden |
 | **Crash log (v0.5.0)** | Java/Kotlin crashes are saved with the stack trace. Native crashes, ANRs and in-use kills come from Android's exit records on the next start; for native crashes only the readable strings of the tombstone are shown (signal, abort message, symbols), not a symbolized backtrace |
 | **Web (GPU Artisan) builds** | Files like `gemma-4-E4B-it-gpu.litertlm` are the LiteRT-LM.js / WebGPU build (`tf_lite_artisan_text_decoder`). LiteRT-LM 0.20.0 runs them through its GPU_ARTISAN executor on Android, which produced garbled replies on a Pixel 10 ([#13](https://github.com/notsogood1/EdgeDeck/issues/13)). EdgeDeck warns and does not block the GPU load; use the standard file instead |
+| **Audio encoder backend** | Since v0.5.4 the audio encoder runs on CPU, or on NPU only for an NPU-compiled audio section; GPU is not used. LiteRT-LM failed to build the audio encoder on the GPU when a conversation started (LFM3-Omni-2B on a Pixel 10, [#14](https://github.com/notsogood1/EdgeDeck/issues/14)) |
 | **Qualcomm NPU models** | Only bundles AOT-compiled for the device's exact SoC run on its NPU (SM8850 for the US S26); SM8750/SM8650/SM8550 bundles are for other Hexagon generations |
 
 ---

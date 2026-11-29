@@ -370,7 +370,8 @@ class LiteRtInferenceEngine(
                 throw ce
             } catch (t: Throwable) {
                 Log.e(TAG, "createConversation failed", t)
-                emit(GenerationEvent.Error("Could not create conversation: ${describe(t)}")); return@withLock
+                emit(GenerationEvent.Error(EncoderPlanner.conversationFailureMessage(backend, loadedEncoders, describe(t))))
+                return@withLock
             }
 
             val signals = Channel<NativeSignal>(Channel.UNLIMITED)

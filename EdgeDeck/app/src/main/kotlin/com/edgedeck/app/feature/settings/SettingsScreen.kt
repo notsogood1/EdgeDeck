@@ -235,13 +235,14 @@ private fun EngineSection(s: AppSettings, update: ((AppSettings) -> AppSettings)
         Setting(
             title = "Audio backend",
             explanation = "EngineConfig.audioBackend: where LiteRT-LM runs the audio encoder of models that take " +
-                "audio (CPU, GPU or NPU). Ignored for models without an audio encoder. NPU is used only if the model file's " +
-                "audio encoder is compiled for the NPU; otherwise it runs on CPU and the loaded engine says so.",
+                "audio (CPU or NPU). Ignored for models without an audio encoder. NPU is used only if the model file's " +
+                "audio encoder is compiled for the NPU; otherwise it runs on CPU and the loaded engine says so. " +
+                "GPU is not offered: LiteRT-LM's audio encoder on the GPU made every chat fail to start (issue #14).",
             note = NEXT_LOAD,
         ) {
             MonoSegmentedControl(
                 options = AudioBackendOptions,
-                selected = s.audioBackend,
+                selected = s.audioBackend.takeIf { it in AudioBackendOptions } ?: BackendKind.CPU,
                 onSelect = { b -> update { it.copy(audioBackend = b) } },
                 label = { it.name },
             )

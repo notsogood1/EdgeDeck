@@ -220,7 +220,7 @@ object EncoderPlanner {
             npuCheckedEncoder(inspection, settings.visionBackend, ModalityResolution::isVisionEncoder, "vision", VISION_DEFAULT, notes)
         } else null
         val audioBackend = if (audio) {
-            npuCheckedEncoder(inspection, settings.audioBackend, ModalityResolution::isAudioEncoder, "audio", AUDIO_DEFAULT, notes)
+            npuCheckedEncoder(inspection, audioChoice(settings.audioBackend, notes), ModalityResolution::isAudioEncoder, "audio", AUDIO_DEFAULT, notes)
         } else null
         return EncoderPlan(
             visionBackend = visionBackend,
@@ -228,6 +228,21 @@ object EncoderPlanner {
             maxNumImages = settings.maxNumImages.coerceAtLeast(1).takeIf { vision },
             note = notes.takeIf { it.isNotEmpty() }?.joinToString(" "),
         )
+    }
+
+    /**
+     * The audio encoder never runs on the GPU. With Backend.GPU, LiteRT-LM 0.20.0 builds the audio encoder's
+     * CompiledModel with GPU options when a conversation is created, and that failed on a Pixel 10 for
+     * LFM3-Omni-2B ("Failed to create conversation … audio_litert_compiled_model_executor.cc", issue #14), so every
+     * chat failed, even text-only ones. Google's AI Edge Gallery always passes audioBackend = CPU ("must be CPU"), and
+     * the LFM3-Omni-2B and Gemma model cards run audio on the CPU. A stored GPU choice (Settings offered it before
+     * v0.5.4) becomes CPU, with a note shown on the loaded engine.
+     */
+    internal fun audioChoice(chosen: BackendKind, notes: MutableList<String>): BackendKind {
+        if (chosen != BackendKind.GPU) return chosen
+        notes += "The audio encoder runs on CPU: LiteRT-LM's audio encoder on the GPU made conversations fail to " +
+            "start (issue #14); Google's own app and the model cards run audio on the CPU."
+        return BackendKind.CPU
     }
 
     /** LiteRT-LM's documented encoder defaults. */
@@ -255,6 +270,15 @@ object EncoderPlanner {
         notes += "The ${what} encoder in this model file is not compiled for the NPU, so it runs on $default " +
             "(LiteRT-LM's default) instead of the NPU chosen in Settings."
         return default
+    }
+
+    /** "Could not create conversation" text naming the backends the engine was initialized with. */
+    fun conversationFailureMessage(main: BackendKind, plan: EncoderPlan, runtimeMessage: String): String = buildString {
+        append("Could not create conversation: ").append(runtimeMessage)
+        append(" (engine: main backend ").append(main)
+        plan.visionBackend?.let { append(", vision encoder ").append(it) }
+        plan.audioBackend?.let { append(", audio encoder ").append(it) }
+        append(')')
     }
 
     /**

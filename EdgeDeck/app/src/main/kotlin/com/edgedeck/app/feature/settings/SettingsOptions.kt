@@ -23,8 +23,8 @@ val ActivationPrecisionOptions: List<String?> = listOf(null, "FLOAT16", "FLOAT32
 
 fun activationPrecisionLabel(value: String?): String = value ?: "Runtime default"
 
-/** EngineConfig.audioBackend choices, LiteRT-LM's default (CPU) first. */
-val AudioBackendOptions: List<BackendKind> = listOf(BackendKind.CPU, BackendKind.GPU, BackendKind.NPU)
+/** EngineConfig.audioBackend choices: CPU (default) or NPU. No GPU: it broke conversations (issue #14). */
+val AudioBackendOptions: List<BackendKind> = listOf(BackendKind.CPU, BackendKind.NPU)
 
 /** EngineConfig.maxNumImages range offered in Settings. */
 val MaxImagesOptions: List<Int> = (1..8).toList()

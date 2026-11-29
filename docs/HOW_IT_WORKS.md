@@ -153,7 +153,7 @@ There are two ways in, and both end in the same import pipeline.
 3. **Settings used:** global settings with per-model overrides on top (`effectiveSettings` in `ModelSettings.kt`).
 4. `LiteRtInferenceEngine.load()` closes any previous engine, plans the encoders (`EncoderPlanner`) and builds an `EngineConfig`:
     * `backend`: `Backend.CPU(threads)`, `Backend.GPU()` or `Backend.NPU(nativeLibraryDir = <per-SoC folder>)`.
-    * `visionBackend` / `audioBackend`: only if the model has those encoders. The defaults are vision GPU and audio CPU, as in the LiteRT-LM docs.
+    * `visionBackend` / `audioBackend`: only if the model has those encoders. The defaults are vision GPU and audio CPU, as in the LiteRT-LM docs. The audio encoder is never put on the GPU (v0.5.4, #14: LiteRT-LM failed to build it there when a conversation started).
     * `maxNumTokens` and `activationDataType`: **CPU/GPU only.** On NPU both are left unset so the compiled model's own values are used.
     * `cacheDir`: lets LiteRT cache compiled GPU programs between loads.
 5. `Engine(config).initialize()` is the moment of truth. Success → `EngineState.Ready`; an exception → `EngineState.Failed` with the runtime's message. **The engine never switches the main backend.**

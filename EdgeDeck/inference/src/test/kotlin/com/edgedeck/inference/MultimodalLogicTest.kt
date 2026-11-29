@@ -151,10 +151,10 @@ class MultimodalLogicTest {
     )
 
     @Test fun encoderPlanFollowsModalitiesAndSettings() {
-        val settings = AppSettings(visionBackend = BackendKind.NPU, audioBackend = BackendKind.GPU, maxNumImages = 3)
-        assertEquals(EncoderPlan(BackendKind.NPU, BackendKind.GPU, 3), EncoderPlanner.plan(inspection(true, true), settings))
+        val settings = AppSettings(visionBackend = BackendKind.NPU, audioBackend = BackendKind.CPU, maxNumImages = 3)
+        assertEquals(EncoderPlan(BackendKind.NPU, BackendKind.CPU, 3), EncoderPlanner.plan(inspection(true, true), settings))
         assertEquals(EncoderPlan(BackendKind.NPU, null, 3), EncoderPlanner.plan(inspection(true, false), settings))
-        assertEquals(EncoderPlan(null, BackendKind.GPU, null), EncoderPlanner.plan(inspection(false, true), settings))
+        assertEquals(EncoderPlan(null, BackendKind.CPU, null), EncoderPlanner.plan(inspection(false, true), settings))
         assertEquals(EncoderPlan.NONE, EncoderPlanner.plan(inspection(false, false), settings))
         assertEquals(EncoderPlan.NONE, EncoderPlanner.plan(null, settings))
         // Defaults from the LiteRT-LM docs: vision GPU, audio CPU.
@@ -182,8 +182,27 @@ class MultimodalLogicTest {
         // Not yet inspected: the user's choice is kept.
         assertEquals(EncoderPlan(BackendKind.NPU, BackendKind.NPU, 4), EncoderPlanner.plan(inspection(true, true), npu))
         // Non-NPU choices are never changed.
-        assertEquals(EncoderPlan(BackendKind.CPU, BackendKind.GPU, 4),
-            EncoderPlanner.plan(g5, AppSettings(visionBackend = BackendKind.CPU, audioBackend = BackendKind.GPU)))
+        assertEquals(EncoderPlan(BackendKind.CPU, BackendKind.CPU, 4),
+            EncoderPlanner.plan(g5, AppSettings(visionBackend = BackendKind.CPU, audioBackend = BackendKind.CPU)))
+    }
+
+    /** Issue #14: LFM3-Omni-2B on GPU failed every conversation with the audio encoder on the GPU. */
+    @Test fun audioEncoderNeverOnGpu() {
+        val plan = EncoderPlanner.plan(inspection(true, true), AppSettings(visionBackend = BackendKind.GPU, audioBackend = BackendKind.GPU))
+        assertEquals(BackendKind.GPU, plan.visionBackend)
+        assertEquals(BackendKind.CPU, plan.audioBackend)
+        assertTrue(plan.note!!.contains("audio encoder runs on CPU"))
+        // CPU and an NPU-compiled audio section on NPU are kept as chosen.
+        assertNull(EncoderPlanner.plan(inspection(true, true), AppSettings(audioBackend = BackendKind.CPU)).note)
+        val npuAudio = inspection(true, true).copy(npuCompiledSections = listOf("tf_lite_audio_encoder_hw"))
+        assertEquals(BackendKind.NPU, EncoderPlanner.plan(npuAudio, AppSettings(audioBackend = BackendKind.NPU)).audioBackend)
+    }
+
+    @Test fun conversationFailureNamesEncoderBackends() {
+        val msg = EncoderPlanner.conversationFailureMessage(BackendKind.GPU, EncoderPlan(BackendKind.GPU, BackendKind.CPU, 4), "INTERNAL: x")
+        assertEquals("Could not create conversation: INTERNAL: x (engine: main backend GPU, vision encoder GPU, audio encoder CPU)", msg)
+        assertEquals("Could not create conversation: y (engine: main backend CPU)",
+            EncoderPlanner.conversationFailureMessage(BackendKind.CPU, EncoderPlan.NONE, "y"))
     }
 
     @Test fun encoderPlanSupport() {
