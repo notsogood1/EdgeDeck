@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-Build and unit test results for EdgeDeck v0.5.0 on the Raspberry Pi 4 build host, plus what was not run.
+Build and unit test results for EdgeDeck v0.5.1 on the Raspberry Pi 4 build host, plus what was not run.
 All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, no device.
 
 ---
@@ -13,7 +13,7 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 | :--- | :--- |
 | Date | 2026-11-28 |
 | Command | `./gradlew assembleRelease assembleDebug :domain:test testDebugUnitTest --continue` |
-| Result | **BUILD SUCCESSFUL** — **438 unit tests, 0 failures, 0 errors, 0 skipped** |
+| Result | **BUILD SUCCESSFUL** — **441 unit tests, 0 failures, 0 errors, 0 skipped** |
 
 
 ---
@@ -22,7 +22,7 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 
 | Property | Value |
 | :--- | :--- |
-| Package | `com.edgedeck.app` 0.5.0 (versionCode 11) |
+| Package | `com.edgedeck.app` 0.5.1 (versionCode 12) |
 | SDK levels | minSdk 31, targetSdk 37, compileSdk 37.2 |
 | ABI | `arm64-v8a` only |
 | Signing | Release key, APK Signature Scheme v2 + v3 |
@@ -32,9 +32,9 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 
 | Property | Value |
 | :--- | :--- |
-| File | `EdgeDeck-v0.5.0.apk` (release build) |
-| Size | 136,076,397 bytes |
-| SHA-256 | `c177b1b1e45440fab67950266c37cffd2fe9aebfa8edd7a30378347b509e3a24` |
+| File | `EdgeDeck-v0.5.1.apk` (release build) |
+| Size | 136,079,001 bytes |
+| SHA-256 | `1cbc6ecff75adc3267a69f0d05e3bfc241e681a1b069fa8cbe76a499734d2854` |
 | Signing certificate SHA-256 | `ec36495d9802860840d5039eca5ef7cd2c2105cba7a7250317a374ec63a7d483` (CN=EdgeDeck, O=EdgeDeck) |
 | `apksigner verify` | Verifies (APK Signature Scheme v3; v2 not required at minSdk 31) |
 
@@ -81,6 +81,7 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 | app | ChatAttachmentsViewModelTest | 8 |
 | app | ChatLogicTest | 12 |
 | app | ChatModelSwitchTest | 8 |
+| app | ChatRowsTest | 3 |
 | app | ChatViewModelTest | 7 |
 | app | DeviceSocRowsTest | 3 |
 | app | EnergyVadTest | 10 |
@@ -102,7 +103,7 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 | app | SessionControllerTest | 15 |
 | app | SettingsOptionsTest | 5 |
 | app | UpdateFormattingTest | 3 |
-| **Total** | | **438** |
+| **Total** | | **441** |
 
 `LiteRtLmBundleReaderTest.officialTensorG5BundleCarriesStamp` ran against the real 3.2 GB Tensor_G5 bundle on the build host (not skipped): `LiteRtStamp` = Google / Tensor_G5.
 
@@ -128,6 +129,12 @@ mode all pass (`toolchain/aapt2-build/smoketest.log`). AGP 9.5.3 uses it for the
 
 No inference result or metric in these docs comes from a device. The steps to collect them are in
 [Pixel 10 install](PIXEL10_INSTALL.md).
+
+---
+
+## Previous: v0.5.0 (2026-11-28)
+
+438 unit tests passing; `EdgeDeck-v0.5.0.apk`, 136,076,397 bytes, SHA-256 `c177b1b1e45440fab67950266c37cffd2fe9aebfa8edd7a30378347b509e3a24`.
 
 ---
 

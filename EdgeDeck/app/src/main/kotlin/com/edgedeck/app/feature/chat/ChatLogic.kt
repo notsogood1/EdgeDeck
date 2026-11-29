@@ -218,3 +218,17 @@ fun parseMaxOutputTokens(text: String): OptionalValue? {
 }
 
 fun parseTopK(text: String): Int? = text.trim().toIntOrNull()?.takeIf { it in 1..1000 }
+
+/** Messages and the streaming placeholder to show, with every LazyColumn key unique. */
+data class ChatRows(val messages: List<ChatMessage>, val streaming: StreamingMessage?)
+
+/**
+ * Drops duplicate message ids (first kept) and hides the streaming placeholder once a saved message has its id.
+ * When a reply finishes, the saved message lands in the conversation before the placeholder is cleared; showing
+ * both crashed Compose with "Key … was already used" (issue #12).
+ */
+fun chatRows(messages: List<ChatMessage>, streaming: StreamingMessage?): ChatRows {
+    val unique = messages.distinctBy { it.id }
+    val live = streaming?.takeIf { s -> unique.none { it.id == s.messageId } }
+    return ChatRows(unique, live)
+}

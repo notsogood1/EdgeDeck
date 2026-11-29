@@ -31,7 +31,7 @@
 
 ### Latest release
 
-**Latest release: v0.5.0** — [release notes](docs/RELEASE_NOTES_v0.5.0.md) |
+**Latest release: v0.5.1** — [release notes](docs/RELEASE_NOTES_v0.5.1.md) |
 [download from GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases/latest) |
 [all releases](https://github.com/notsogood1/EdgeDeck/releases)
 
@@ -53,7 +53,13 @@ EdgeDeck reports what it can prove and nothing more. A backend is only shown as 
 runtime said so, a metric it cannot measure is shown as *Unavailable* (never 0), and a failed backend is
 never silently replaced by another one.
 
-### What's new in v0.5.0
+### What's new in v0.5.1
+
+* **Fixes a chat crash** ([#12](https://github.com/notsogood1/EdgeDeck/issues/12)): the app could close as a reply
+  finished ("Key … was already used" in the chat list), because the saved reply and its live placeholder briefly
+  shared an id.
+
+### v0.5.0
 
 * **Keeps working when you leave the app** ([#11](https://github.com/notsogood1/EdgeDeck/issues/11)):
   * Model downloads, imports and a reply in progress continue in the background, with the screen off too.
@@ -152,7 +158,7 @@ never silently replaced by another one.
 * **Chat quick model switcher** with per-model backend, generation parameters and system prompt.
 * **Simpler backend ladder** and **target SoC from the bundle's LiteRT build stamp**.
 
-Full details: [Release notes v0.5.0](docs/RELEASE_NOTES_v0.5.0.md) · [v0.4.4](docs/RELEASE_NOTES_v0.4.4.md) · [v0.4.3](docs/RELEASE_NOTES_v0.4.3.md) · [v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) · [v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) · [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) · [v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
+Full details: [Release notes v0.5.1](docs/RELEASE_NOTES_v0.5.1.md) · [v0.5.0](docs/RELEASE_NOTES_v0.5.0.md) · [v0.4.4](docs/RELEASE_NOTES_v0.4.4.md) · [v0.4.3](docs/RELEASE_NOTES_v0.4.3.md) · [v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) · [v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) · [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) · [v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
 
 ---
 
@@ -292,6 +298,7 @@ committed.
 | [Known limitations](docs/KNOWN_LIMITATIONS.md) | What is unverified, and what is by design |
 | [Test results](docs/TEST_RESULTS.md) | Build and unit test results |
 | [aapt2 on ARM64](docs/AAPT2_ARM64.md) | Building aapt2 natively for a linux-arm64 build host |
+| [Release notes v0.5.1](docs/RELEASE_NOTES_v0.5.1.md) | What's new in v0.5.1 |
 | [Release notes v0.5.0](docs/RELEASE_NOTES_v0.5.0.md) | What's new in v0.5.0 |
 | [Release notes v0.4.4](docs/RELEASE_NOTES_v0.4.4.md) | What's new in v0.4.4 |
 | [Release notes v0.4.3](docs/RELEASE_NOTES_v0.4.3.md) | What's new in v0.4.3 |

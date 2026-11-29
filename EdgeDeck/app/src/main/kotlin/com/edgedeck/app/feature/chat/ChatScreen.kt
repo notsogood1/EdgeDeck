@@ -554,9 +554,13 @@ private fun MessageList(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
-    val messages = conversation.messages
-    val total = messages.size + if (streaming != null) 1 else 0
-    LaunchedEffect(conversation.id, total, streaming?.text?.length) {
+    // Unique keys only: when a reply finishes, the saved message and the streaming placeholder share an id for a
+    // moment (issue #12); the saved message wins.
+    val rows = remember(conversation.messages, streaming) { chatRows(conversation.messages, streaming) }
+    val messages = rows.messages
+    val shownStreaming = rows.streaming
+    val total = messages.size + if (shownStreaming != null) 1 else 0
+    LaunchedEffect(conversation.id, total, shownStreaming?.text?.length) {
         if (total > 0) listState.scrollToItem(total - 1, scrollOffset = 100_000)
     }
     if (total == 0) {
@@ -576,8 +580,8 @@ private fun MessageList(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(messages, key = { it.id }) { message -> MessageItem(message, playback, onOpenImage) }
-        if (streaming != null) {
-            item(key = streaming.messageId) { StreamingItem(streaming) }
+        if (shownStreaming != null) {
+            item(key = shownStreaming.messageId) { StreamingItem(shownStreaming) }
         }
     }
 }

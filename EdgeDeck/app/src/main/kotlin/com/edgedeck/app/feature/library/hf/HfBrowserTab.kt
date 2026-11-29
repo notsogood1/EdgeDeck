@@ -154,7 +154,7 @@ fun HfBrowserTab(modifier: Modifier = Modifier) {
                         color = Carbon.LightGray,
                     )
                 }
-                items(listing.results, key = { it.id }) { summary ->
+                items(listing.results.distinctBy { it.id }, key = { it.id }) { summary ->
                     ModelRow(summary, ui.details[summary.id], onClick = { vm.openDetails(summary.id) })
                 }
             }

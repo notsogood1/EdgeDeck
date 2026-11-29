@@ -606,9 +606,11 @@ class ChatViewModel(
         try {
             // Re-read so renames/param edits made meanwhile are kept. A deleted conversation is not resurrected.
             val latest = conversations.observe(conversationId).first()
-            if (latest != null) {
+            if (latest != null && latest.messages.none { it.id == message.id }) {
                 conversations.upsert(latest.copy(messages = latest.messages + message, updatedAtEpochMs = clock()))
             }
+            // The saved message replaces the placeholder (same id); clear it now rather than when the job ends.
+            _streaming.update { if (it?.messageId == messageId) null else it }
             val modelName = library.get(ready.modelId)?.displayName ?: ready.modelId
             generationRecord(newId(), clock(), ready.modelId, modelName, ready.backend, acc)?.let { perfLog.add(it) }
         } catch (ce: CancellationException) {

@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-What is unverified in EdgeDeck v0.5.0, what is limited by design, and what to expect from the build host.
+What is unverified in EdgeDeck v0.5.1, what is limited by design, and what to expect from the build host.
 
 ---
 
