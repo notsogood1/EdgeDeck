@@ -184,9 +184,8 @@ class LiteRtInferenceEngine(
                 // After a failure, raise native logging so the diagnostics capture the runtime's own messages.
                 val result = initializeLocked(model, BackendKind.NPU, settings, plan, verboseNative = failures.isNotEmpty())
                 if (result is EngineState.Ready && failures.isNotEmpty()) {
-                    val note = listOfNotNull(NpuLoadLadder.recoveredNote(failures, plan), result.encoderNote).joinToString(" ")
-                    Log.w(TAG, note)
-                    return result.copy(encoderNote = note)
+                    Log.w(TAG, NpuLoadLadder.recoveredNote(failures, plan))
+                    return result.copy(encoderFallback = NpuLoadLadder.fallback(configured, plan, failures))
                 }
                 return result
             } catch (ce: CancellationException) {
@@ -197,7 +196,7 @@ class LiteRtInferenceEngine(
             }
         }
         val diagnostics = try {
-            NpuDiagnostics.report(currentSocVendor(), context.applicationInfo.nativeLibraryDir, marker)
+            NpuDiagnostics.report(currentSocVendor(), context.applicationInfo.nativeLibraryDir, marker, preparedDispatch)
         } catch (t: Throwable) {
             "Diagnostics unavailable: ${t.message}"
         }
@@ -231,6 +230,11 @@ class LiteRtInferenceEngine(
         val anyNpu = backend == BackendKind.NPU ||
             encoders.visionBackend == BackendKind.NPU || encoders.audioBackend == BackendKind.NPU
         if (anyNpu && vendor == SocVendor.QUALCOMM) configureQualcommDsp()
+        if (anyNpu) {
+            // Only this SoC's dispatch library is visible to LiteRT (never both; see DispatchLibrarySelection).
+            preparedDispatch = DispatchLibraryDir(context.filesDir, context.applicationInfo.nativeLibraryDir)
+                .prepare(vendor).getOrThrow()
+        }
 
         val cacheDir = if (settings.useRuntimeCacheDir) {
             File(context.cacheDir, "litertlm").apply { mkdirs() }.absolutePath
@@ -285,6 +289,7 @@ class LiteRtInferenceEngine(
             contextTokens = context.maxNumTokens,
             contextNote = context.note,
             encoderNote = encoders.note,
+            npuDispatchLibrary = preparedDispatch?.dispatchLibrary?.takeIf { anyNpu },
             activationPrecision = activationTypeName(activation),
         )
     }
@@ -292,15 +297,21 @@ class LiteRtInferenceEngine(
     private fun nativeBackend(kind: BackendKind, settings: AppSettings): Backend = when (kind) {
         BackendKind.CPU -> Backend.CPU(threadCount = settings.cpuThreads?.takeIf { it > 0 })
         BackendKind.GPU -> Backend.GPU()
-        BackendKind.NPU -> Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)
+        BackendKind.NPU -> Backend.NPU(nativeLibraryDir = npuLibraryDir())
     }
 
     /** EngineConfig.visionBackend / audioBackend: plain backends as in the LiteRT-LM docs. */
     private fun encoderBackend(kind: BackendKind): Backend = when (kind) {
         BackendKind.CPU -> Backend.CPU()
         BackendKind.GPU -> Backend.GPU()
-        BackendKind.NPU -> Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)
+        BackendKind.NPU -> Backend.NPU(nativeLibraryDir = npuLibraryDir())
     }
+
+    /** Per-SoC dispatch directory prepared for the current load (see [DispatchLibraryDir]); set before any NPU config. */
+    private var preparedDispatch: DispatchLibraryDir.Prepared? = null
+
+    private fun npuLibraryDir(): String =
+        preparedDispatch?.dir ?: error("NPU dispatch directory was not prepared")
 
     override suspend fun unload() {
         stop()
@@ -652,6 +663,7 @@ class LiteRtInferenceEngine(
     // ------------------------------------------------------------------ helpers
 
     private fun refreshStatus() {
+        val ready = _state.value as? EngineState.Ready
         _backendStatus.value = BackendStatusRules.compute(
             device = deviceProfile,
             model = statusModel,
@@ -661,7 +673,7 @@ class LiteRtInferenceEngine(
             activity = activity.toList(),
             generationErrors = generationErrors.toMap(),
             tpuTelemetry = tpuObservations.toList(),
-        )
+        ).map { s -> if (ready?.encoderFallback != null && s.kind == ready.backend) s.copy(encoderFallback = ready.encoderFallback) else s }
     }
 
     private sealed interface NativeSignal {

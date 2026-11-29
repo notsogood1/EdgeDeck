@@ -26,6 +26,10 @@ sealed interface EngineState {
         val encoderNote: String? = null,
         /** EngineConfig.activationDataType actually passed; null = runtime/model default. */
         val activationPrecision: String? = null,
+        /** Set when the first NPU configuration failed and the engine loaded with changed encoders. Never silent. */
+        val encoderFallback: EncoderFallback? = null,
+        /** The only LiteRT dispatch library made visible for this NPU load (e.g. libLiteRtDispatch_GoogleTensor.so). */
+        val npuDispatchLibrary: String? = null,
     ) : EngineState
     /** Initialization with [backend] failed. No other backend is tried automatically. */
     data class Failed(
@@ -35,6 +39,24 @@ sealed interface EngineState {
         /** On-device facts for an NPU failure (vendor libraries, native log excerpt), for copying into a report. */
         val diagnostics: String? = null,
     ) : EngineState
+}
+
+/**
+ * The NPU text decoder loaded, but only after the configured vision/audio encoders failed and were changed.
+ * [changes] is e.g. "Vision moved to GPU" / "Audio moved to CPU" or "Images and audio off, text only";
+ * [originalError] is the runtime's error for the first (configured) attempt; [attempts] lists every failed
+ * configuration with its error, in order.
+ */
+data class EncoderFallback(
+    val changes: List<String>,
+    val originalError: String,
+    val attempts: List<Pair<String, String>>,
+    val textOnly: Boolean,
+    val visionOff: Boolean,
+    val audioOff: Boolean,
+) {
+    val summary: String get() = changes.joinToString(" · ")
+    val headline: String get() = "NPU load: first attempt failed — $summary"
 }
 
 /** Streaming events from one generation. */

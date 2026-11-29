@@ -34,6 +34,34 @@ object NpuLoadLadder {
         ).joinToString(", ")
     }
 
+    /** Structured, user-visible record of what changed after the configured NPU load failed. */
+    fun fallback(configured: EncoderPlan, loaded: EncoderPlan, failures: List<Pair<EncoderPlan, String>>): com.edgedeck.domain.EncoderFallback {
+        val visionOff = configured.visionBackend != null && loaded.visionBackend == null
+        val audioOff = configured.audioBackend != null && loaded.audioBackend == null
+        val changes = buildList {
+            when {
+                visionOff && audioOff -> add("Images and audio off, text only")
+                visionOff -> add(if (loaded.audioBackend == null) "Images off, text only" else "Images off")
+                audioOff -> add(if (loaded.visionBackend == null) "Audio off, text only" else "Audio off")
+            }
+            if (!visionOff && loaded.visionBackend != configured.visionBackend && loaded.visionBackend != null) {
+                add("Vision moved to ${loaded.visionBackend}")
+            }
+            if (!audioOff && loaded.audioBackend != configured.audioBackend && loaded.audioBackend != null) {
+                add("Audio moved to ${loaded.audioBackend}")
+            }
+            if (isEmpty()) add("Encoders changed")
+        }
+        return com.edgedeck.domain.EncoderFallback(
+            changes = changes,
+            originalError = failures.first().second,
+            attempts = failures.map { (p, e) -> label(p) to e },
+            textOnly = !loaded.hasEncoders,
+            visionOff = visionOff,
+            audioOff = audioOff,
+        )
+    }
+
     /** Ready-state note after an earlier configuration failed. */
     fun recoveredNote(failures: List<Pair<EncoderPlan, String>>, loaded: EncoderPlan): String = buildString {
         append("The text decoder loaded on the NPU with ").append(label(loaded)).append(" after ")
@@ -76,7 +104,7 @@ internal object NpuDiagnostics {
 
     fun marker(): String = "npu-load-${System.nanoTime()}".also { Log.i(TAG, "BEGIN $it") }
 
-    fun report(vendor: SocVendor?, nativeLibraryDir: String, marker: String): String = buildString {
+    fun report(vendor: SocVendor?, nativeLibraryDir: String, marker: String, dispatch: DispatchLibraryDir.Prepared? = null): String = buildString {
         append("EdgeDeck NPU diagnostics\n")
         append("Device: ").append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL)
         append(" · SoC ").append(android.os.Build.SOC_MANUFACTURER).append(' ').append(android.os.Build.SOC_MODEL)
@@ -84,6 +112,9 @@ internal object NpuDiagnostics {
         append("App native library dir: ").append(nativeLibraryDir).append('\n')
         val bundled = File(nativeLibraryDir).list()?.filter { it.startsWith("libLiteRt") }?.sorted().orEmpty()
         append("Bundled LiteRT libraries: ").append(bundled.joinToString().ifEmpty { "none found (APK may store them uncompressed)" }).append('\n')
+        append("Dispatch library dir given to LiteRT: ").append(dispatch?.dir ?: "not prepared").append('\n')
+        dispatch?.let { append("  contains: ").append(it.files.joinToString()).append('\n') }
+        append("Dispatch library loaded (LiteRT log): ").append(loadedDispatch(marker) ?: "no \"Loading shared library\" line found").append('\n')
         val libs = if (vendor == SocVendor.QUALCOMM) QUALCOMM_VENDOR_LIBS else TENSOR_VENDOR_LIBS
         append("Vendor libraries (file / loadable by this app):\n")
         for (name in libs) append("  lib").append(name).append(".so: ").append(probe(name)).append('\n')
@@ -101,6 +132,22 @@ internal object NpuDiagnostics {
             "not loadable (${t.message?.take(160) ?: t.javaClass.simpleName})"
         }
         return "$where · $load"
+    }
+
+    /** The library path from LiteRT's "Loading shared library: …" line (dispatch loader) for this load. */
+    private fun loadedDispatch(marker: String): String? =
+        rawSince(marker).lastOrNull { "Loading shared library" in it && "Dispatch" in it }
+            ?.substringAfter("Loading shared library:")?.trim()
+
+    private fun rawSince(marker: String): List<String> = try {
+        val proc = ProcessBuilder("logcat", "-d", "-v", "time", "--pid=${Process.myPid()}", "-t", "2000")
+            .redirectErrorStream(true).start()
+        val lines = proc.inputStream.bufferedReader().readLines()
+        proc.waitFor()
+        val start = lines.indexOfLast { it.contains(marker) }
+        lines.drop(if (start >= 0) start + 1 else 0)
+    } catch (_: Throwable) {
+        emptyList()
     }
 
     private fun logSince(marker: String): String = try {

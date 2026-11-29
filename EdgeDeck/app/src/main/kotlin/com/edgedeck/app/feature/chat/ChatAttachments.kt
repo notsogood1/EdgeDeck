@@ -399,13 +399,13 @@ fun AttachmentButtonsRow(
                     val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     if (maxImages >= 2) pickMany.launch(request) else pickOne.launch(request)
                 },
-                enabled = enabled && remainingImageSlots > 0,
+                enabled = enabled && buttons.photoEnabled && remainingImageSlots > 0,
             ) { Icon(Icons.Filled.PhotoLibrary, contentDescription = "Add photos") }
         }
         if (buttons.camera) {
             IconButton(
                 onClick = { if (granted(Manifest.permission.CAMERA)) launchCamera() else cameraPermission.launch(Manifest.permission.CAMERA) },
-                enabled = enabled && remainingImageSlots > 0,
+                enabled = enabled && buttons.cameraEnabled && remainingImageSlots > 0,
             ) { Icon(Icons.Filled.PhotoCamera, contentDescription = "Take a photo") }
         }
         if (buttons.mic) {
@@ -413,10 +413,12 @@ fun AttachmentButtonsRow(
                 onClick = {
                     if (granted(Manifest.permission.RECORD_AUDIO)) onStartRecording() else micPermission.launch(Manifest.permission.RECORD_AUDIO)
                 },
-                enabled = enabled,
+                enabled = enabled && buttons.micEnabled,
             ) { Icon(Icons.Filled.Mic, contentDescription = "Record audio") }
         }
-        if (buttons.photo || buttons.camera) {
+        if ((buttons.photo || buttons.camera) && !buttons.photoEnabled) {
+            Text("Images off for this load", style = MaterialTheme.typography.labelSmall, color = Carbon.Gray)
+        } else if (buttons.photo || buttons.camera) {
             Text(
                 if (remainingImageSlots > 0) "$remainingImageSlots of $maxImages images left" else "Image limit reached ($maxImages)",
                 style = MaterialTheme.typography.labelSmall,

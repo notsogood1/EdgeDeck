@@ -34,6 +34,19 @@ data class LiveCapabilities(
     val audioEvidence: String,
 )
 
+/** As [liveCapabilities], with modalities the loaded engine did not enable (e.g. NPU fallback to text only) turned off. */
+fun liveCapabilities(entry: ModelEntry?, ready: EngineState.Ready?): LiveCapabilities {
+    val caps = liveCapabilities(entry)
+    if (ready == null || entry == null || ready.modelId != entry.id) return caps
+    val why = ready.encoderFallback?.let { "off for this load (NPU fallback: ${it.summary})" } ?: return caps
+    return caps.copy(
+        vision = caps.vision && ready.visionBackend != null,
+        audio = caps.audio && ready.audioBackend != null,
+        visionEvidence = if (caps.vision && ready.visionBackend == null) "Vision $why" else caps.visionEvidence,
+        audioEvidence = if (caps.audio && ready.audioBackend == null) "Audio $why" else caps.audioEvidence,
+    )
+}
+
 fun liveCapabilities(entry: ModelEntry?): LiveCapabilities {
     val inspection = entry?.inspection
         ?: return LiveCapabilities(

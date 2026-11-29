@@ -150,7 +150,9 @@ private fun ModelCard(
             OutlinedButton(onClick = onUnload, enabled = state.canUnload) { Text("Unload") }
         }
         Text(
-            text = "EdgeDeck initializes exactly the backend you pick. If it fails, nothing else is tried.",
+            text = "EdgeDeck initializes exactly the backend you pick and never switches it. On the NPU, if the first attempt " +
+                "fails, the text decoder stays on the NPU and only the image/audio encoders are changed (vision GPU + " +
+                "audio CPU, then text only); every change is shown with the original error.",
             style = MaterialTheme.typography.bodySmall,
             color = Carbon.Gray,
         )
@@ -199,6 +201,8 @@ private fun EngineStateBlock(state: HomeUiState) {
         is EngineState.Ready -> {
             MetricRow("Load time", wallClockMetric(engine.loadWallMs), MetricFormat.Millis)
             MetricRow("Runtime init time", engine.runtimeInitSec, MetricFormat.Seconds)
+            engine.encoderFallback?.let { com.edgedeck.app.ui.components.EncoderFallbackNotice(it) }
+            engine.npuDispatchLibrary?.let { InfoRow("NPU dispatch library", it) }
             InfoRow("Context", engine.contextTokens?.let { "$it tokens" } ?: "Model default")
             engine.visionBackend?.let { InfoRow("Vision encoder", it.name) }
             engine.audioBackend?.let { InfoRow("Audio encoder", it.name) }

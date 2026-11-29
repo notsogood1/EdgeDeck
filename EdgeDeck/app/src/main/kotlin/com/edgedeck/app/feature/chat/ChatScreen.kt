@@ -468,11 +468,13 @@ private fun EngineBanner(
         val ready = engineState as? EngineState.Ready ?: return
         Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             Text(
-                "Ready · ${modelName(ready.modelId)} on ${backendDisplayName(ready.backend)}",
+                "Ready · ${modelName(ready.modelId)} on ${backendDisplayName(ready.backend)}" +
+                    (ready.encoderFallback?.let { " · ${it.summary}" } ?: ""),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            engineBackendStatus?.let { BackendStatusPanel(it, collapsible = true) }
+            ready.encoderFallback?.let { com.edgedeck.app.ui.components.EncoderFallbackNotice(it, compact = true) }
+            engineBackendStatus?.let { BackendStatusPanel(it.copy(encoderFallback = null), collapsible = true) }
         }
         return
     }

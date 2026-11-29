@@ -423,7 +423,8 @@ class ChatViewModel(
     /**
      * Unloads the current model and loads [modelId] with exactly [backend] (or only binds the chat if
      * it is already Ready on that backend). On success the chat is bound per [target]; on failure the
-     * runtime's message is shown and nothing else is tried.
+     * runtime's message is shown and no other main backend is tried (on the NPU the engine may retry with
+     * changed image/audio encoders, which it reports as EngineState.Ready.encoderFallback).
      */
     fun switchModel(modelId: String, backend: BackendKind?, target: SwitchTarget) {
         val row = switcherRows.value.firstOrNull { it.entry.id == modelId }

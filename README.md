@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="#license"><img alt="License: not yet specified" src="https://img.shields.io/badge/license-not%20yet%20specified-555555?style=flat-square&labelColor=111111"/></a>
+  <a href="LICENSE"><img alt="License: MPL-2.0" src="https://img.shields.io/badge/license-MPL--2.0-555555?style=flat-square&labelColor=111111"/></a>
   <img alt="Platform: Android" src="https://img.shields.io/badge/platform-Android-555555?style=flat-square&labelColor=111111"/>
   <img alt="API 31+" src="https://img.shields.io/badge/API-31%2B-555555?style=flat-square&labelColor=111111"/>
   <img alt="ABI: arm64-v8a" src="https://img.shields.io/badge/ABI-arm64--v8a-555555?style=flat-square&labelColor=111111"/>
@@ -31,7 +31,7 @@
 
 ### Latest release
 
-**Latest release: v0.4.3** — [release notes](docs/RELEASE_NOTES_v0.4.3.md) |
+**Latest release: v0.4.4** — [release notes](docs/RELEASE_NOTES_v0.4.4.md) |
 [download from GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases/latest) |
 [all releases](https://github.com/notsogood1/EdgeDeck/releases)
 
@@ -53,7 +53,20 @@ EdgeDeck reports what it can prove and nothing more. A backend is only shown as 
 runtime said so, a metric it cannot measure is shown as *Unavailable* (never 0), and a failed backend is
 never silently replaced by another one.
 
-### What's new in v0.4.3
+### What's new in v0.4.4
+
+* **Fixes the Pixel 10 NPU load failure** ([#1](https://github.com/notsogood1/EdgeDeck/issues/1)): on-device
+  diagnostics from v0.4.3 showed LiteRT loading `libLiteRtDispatch_Qualcomm.so` on the Tensor G5. Both dispatch
+  libraries are in the one APK (since v0.3.0), and LiteRT loads the first one it finds. EdgeDeck now gives LiteRT a
+  per-SoC directory that holds only the matching dispatch library: Google Tensor on Tensor, Qualcomm on Snapdragon.
+  Home and the NPU diagnostics show which dispatch library was used.
+* **Visible encoder fallback:** if the first NPU attempt fails and the encoders are changed ("Vision moved to GPU",
+  "Images and audio off, text only"), a dialog appears after the load. The change and the original error are also
+  shown on Home, in the Backend status card and in the chat. The image and mic buttons are disabled when the load
+  fell back to text only.
+* **License:** EdgeDeck is now under the Mozilla Public License 2.0, with [third-party notices](THIRD_PARTY_NOTICES.md).
+
+### v0.4.3
 
 * **Pixel 10 NPU load failure, continued** ([#1](https://github.com/notsogood1/EdgeDeck/issues/1)): v0.4.2 still failed
   with the same error, so the context setting was not the cause. v0.4.3:
@@ -125,7 +138,7 @@ never silently replaced by another one.
 * **Chat quick model switcher** with per-model backend, generation parameters and system prompt.
 * **Simpler backend ladder** and **target SoC from the bundle's LiteRT build stamp**.
 
-Full details: [Release notes v0.4.3](docs/RELEASE_NOTES_v0.4.3.md) · [v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) · [v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) · [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) · [v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
+Full details: [Release notes v0.4.4](docs/RELEASE_NOTES_v0.4.4.md) · [v0.4.3](docs/RELEASE_NOTES_v0.4.3.md) · [v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) · [v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) · [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) · [v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
 
 ---
 
@@ -265,7 +278,9 @@ committed.
 | [Known limitations](docs/KNOWN_LIMITATIONS.md) | What is unverified, and what is by design |
 | [Test results](docs/TEST_RESULTS.md) | Build and unit test results |
 | [aapt2 on ARM64](docs/AAPT2_ARM64.md) | Building aapt2 natively for a linux-arm64 build host |
+| [Release notes v0.4.4](docs/RELEASE_NOTES_v0.4.4.md) | What's new in v0.4.4 |
 | [Release notes v0.4.3](docs/RELEASE_NOTES_v0.4.3.md) | What's new in v0.4.3 |
+| [Third-party notices](THIRD_PARTY_NOTICES.md) | Licenses of bundled libraries |
 | [Release notes v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) | What's new in v0.4.2 |
 | [Release notes v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) | What's new in v0.4.1 |
 | [Release notes v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) | What's new in v0.4.0 |
@@ -297,5 +312,12 @@ reporting. Chats, settings and models stay in app-private storage (`android:allo
 
 ## License
 
-No license file has been added to this repository yet. Third-party components keep their own licenses:
-LiteRT and LiteRT-LM are Apache-2.0, and the Gemma 4 E2B bundle is Apache-2.0 per its model card.
+EdgeDeck is licensed under the **Mozilla Public License 2.0**; see [LICENSE](LICENSE). MPL-2.0 is a file-level
+copyleft: modified versions of EdgeDeck's source files must stay under MPL-2.0, while EdgeDeck can be combined with
+code under other licenses.
+
+The APK also contains third-party components under their own licenses: LiteRT, LiteRT-LM, the Google Tensor and
+Qualcomm LiteRT dispatch runtimes and the Jetpack/Kotlin libraries (Apache-2.0), plus the Qualcomm QNN runtime
+(Qualcomm AI Hub Model License) and Google Play Core / Play services components (Google's SDK terms). See
+[Third-party notices](THIRD_PARTY_NOTICES.md). No model is bundled. The official Gemma 4 E2B bundle is Apache-2.0
+according to its model card.

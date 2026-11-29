@@ -17,7 +17,15 @@ const val MAX_RECORDING_MS = 30_000L
 val MaxImagesRange = 1..8
 
 /** Whether a model accepts one input modality, and the evidence for that answer. */
-data class ModalityAvailability(val supported: Boolean, val evidence: String)
+data class ModalityAvailability(
+    val supported: Boolean,
+    val evidence: String,
+    /** Why the model's encoder is not available in the loaded engine (e.g. NPU fallback to text only); null = available. */
+    val offForLoad: String? = null,
+) {
+    /** The model has the encoder and the loaded engine has it enabled. */
+    val usable: Boolean get() = supported && offForLoad == null
+}
 
 /** What the loaded model accepts besides text. */
 data class AttachmentSupport(
@@ -28,8 +36,8 @@ data class AttachmentSupport(
     val inspected: Boolean = true,
 ) {
     fun supports(kind: AttachmentKind): Boolean = when (kind) {
-        AttachmentKind.IMAGE -> vision.supported
-        AttachmentKind.AUDIO -> audio.supported
+        AttachmentKind.IMAGE -> vision.usable
+        AttachmentKind.AUDIO -> audio.usable
     }
 }
 
@@ -37,7 +45,23 @@ data class AttachmentSupport(
 fun resolveAttachmentSupport(engine: EngineState, library: List<ModelEntry>?): AttachmentSupport? {
     val ready = engine as? EngineState.Ready ?: return null
     val entry = library?.firstOrNull { it.id == ready.modelId }
-    return resolveAttachmentSupport(ready.modelId, entry?.inspection)
+    return resolveAttachmentSupport(ready.modelId, entry?.inspection).forLoadedEngine(ready)
+}
+
+/**
+ * Marks a modality the model has but the loaded engine did not enable (EngineState.Ready.visionBackend /
+ * audioBackend null), e.g. after the NPU fallback to text only. Those buttons stay visible but disabled.
+ */
+fun AttachmentSupport.forLoadedEngine(ready: EngineState.Ready): AttachmentSupport {
+    val f = ready.encoderFallback ?: return this
+    fun reason(what: String) =
+        "$what off for this load: the first NPU attempt failed and the model loaded with ${f.summary.lowercase()}. " +
+            "Reload the model to try again."
+
+    return copy(
+        vision = if (vision.supported && ready.visionBackend == null) vision.copy(offForLoad = reason("Images")) else vision,
+        audio = if (audio.supported && ready.audioBackend == null) audio.copy(offForLoad = reason("Audio")) else audio,
+    )
 }
 
 /**
@@ -73,6 +97,10 @@ data class AttachmentButtons(
     val camera: Boolean,
     val mic: Boolean,
     val notes: List<String>,
+    /** Shown but disabled because the loaded engine has the encoder off (see [ModalityAvailability.offForLoad]). */
+    val photoEnabled: Boolean = photo,
+    val cameraEnabled: Boolean = camera,
+    val micEnabled: Boolean = mic,
 ) {
     val any: Boolean get() = photo || camera || mic
 
@@ -93,12 +121,17 @@ fun attachmentButtons(support: AttachmentSupport?, hasCamera: Boolean = true): A
     val notes = buildList {
         if (!support.vision.supported) add("This model has no vision encoder, so images are off. Evidence: ${support.vision.evidence}")
         if (!support.audio.supported) add("This model has no audio encoder, so audio is off. Evidence: ${support.audio.evidence}")
+        support.vision.offForLoad?.let { add(it) }
+        support.audio.offForLoad?.let { if (it != support.vision.offForLoad) add(it) }
     }
     return AttachmentButtons(
         photo = support.vision.supported,
         camera = support.vision.supported && hasCamera,
         mic = support.audio.supported,
-        notes = notes,
+        notes = notes.distinct(),
+        photoEnabled = support.vision.usable,
+        cameraEnabled = support.vision.usable && hasCamera,
+        micEnabled = support.audio.usable,
     )
 }
 

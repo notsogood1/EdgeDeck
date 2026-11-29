@@ -439,6 +439,7 @@ private fun EngineStateSection(state: EngineState?) {
                 metric = state.runtimeInitSec,
                 format = { v -> if (v is Double) "%.2f s".format(Locale.ROOT, v) else v.toString() },
             )
+            state.encoderFallback?.let { com.edgedeck.app.ui.components.EncoderFallbackNotice(it) }
             state.encoderNote?.let {
                 com.edgedeck.app.ui.components.Notice(it, com.edgedeck.app.ui.components.NoticeKind.WARNING)
             }
@@ -451,7 +452,8 @@ private fun EngineStateSection(state: EngineState?) {
                 Text(state.message, style = MaterialTheme.typography.bodySmall)
                 state.diagnostics?.let { com.edgedeck.app.ui.components.DiagnosticsBlock(it) }
                 Text(
-                    "EdgeDeck does not try another backend automatically. Choose one explicitly with Load.",
+                    "EdgeDeck never switches the main backend. On the NPU it retries only with changed image/audio encoders " +
+                        "(shown above if they failed too). Choose another backend explicitly with Load.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

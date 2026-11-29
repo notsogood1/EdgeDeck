@@ -115,6 +115,7 @@ fun BackendStatusPanel(
         }
         LadderSteps(rows)
         backendErrorText(status)?.let { Notice(it, NoticeKind.ERROR) }
+        status.encoderFallback?.let { EncoderFallbackNotice(it, compact = true) }
         if (collapsible) {
             var expanded by rememberSaveable(status.kind) { mutableStateOf(false) }
             TextButton(

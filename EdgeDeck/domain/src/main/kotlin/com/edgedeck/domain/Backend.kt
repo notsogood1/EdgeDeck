@@ -28,6 +28,8 @@ data class BackendStatus(
     val inferenceActive: Evidence = Evidence.No("No generation has streamed tokens on this backend yet."),
     /** Last real error for this backend (failed init or failed generation); null when none. */
     val error: String? = null,
+    /** Set when this backend's engine loaded only after an encoder fallback (see [EncoderFallback]). */
+    val encoderFallback: EncoderFallback? = null,
 ) {
     /** Highest level reached, or ERROR / UNAVAILABLE. */
     val state: BackendState

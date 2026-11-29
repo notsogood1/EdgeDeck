@@ -110,7 +110,7 @@ class LiveViewModel(
     private val activeModel = engine.state.map { s -> (s as? EngineState.Ready)?.modelId?.let { library.get(it) } }
 
     val setup: StateFlow<LiveSetup?> = combine(conversation, session.engineState, activeModel, _permissions) { c, e, m, p ->
-        LiveSetup(c, e, m, liveCapabilities(m), p.mic, p.camera)
+        LiveSetup(c, e, m, liveCapabilities(m, e as? EngineState.Ready), p.mic, p.camera)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     init {

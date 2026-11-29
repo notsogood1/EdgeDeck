@@ -109,7 +109,8 @@ private fun EngineSection(s: AppSettings, update: ((AppSettings) -> AppSettings)
         Setting(
             title = "Preferred backend",
             explanation = "EngineConfig.backend: Backend.CPU / GPU / NPU (Tensor TPU). Used when a load does not name one. " +
-                "No automatic fallback.",
+                "The main backend is never switched automatically. On the NPU only, a failed load is retried with the " +
+                "image/audio encoders changed (vision GPU + audio CPU, then text only), and the change is always shown.",
             note = NEXT_LOAD,
         ) {
             MonoSegmentedControl(

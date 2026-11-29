@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-Exact versions of EdgeDeck v0.4.3, its toolchain and its libraries. "Latest" claims were checked against Maven
+Exact versions of EdgeDeck v0.4.4, its toolchain and its libraries. "Latest" claims were checked against Maven
 metadata on 2026-11-27 (stable releases only). Library versions are pinned in `EdgeDeck/gradle/libs.versions.toml`.
 
 ---
@@ -11,7 +11,8 @@ metadata on 2026-11-27 (stable releases only). Library versions are pinned in `E
 
 | Property | Value |
 | :--- | :--- |
-| Version | **0.4.3** (versionCode 9) |
+| Version | **0.4.4** (versionCode 10) |
+| License | Mozilla Public License 2.0 (third-party: [notices](../THIRD_PARTY_NOTICES.md)) |
 | Package (release) | `com.edgedeck.app`, release-signed (APK Signature Scheme v2 + v3) |
 | Package (debug) | `com.edgedeck.app.debug`, debug-signed |
 | compileSdk / targetSdk / minSdk | 37.2 (`release(37){minorApiLevel=2}`) / 37 / 31 |

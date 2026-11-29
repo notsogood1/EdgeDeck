@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.edgedeck.app.feature.intro.IntroPrefs
 import com.edgedeck.app.feature.intro.IntroScreen
 import com.edgedeck.app.feature.intro.IntroState
@@ -26,6 +28,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             EdgeDeckTheme {
                 EdgeDeckNavHost()
+                val engine = org.koin.compose.koinInject<com.edgedeck.domain.InferenceEngine>()
+                val engineState by engine.state.collectAsStateWithLifecycle()
+                com.edgedeck.app.ui.components.EncoderFallbackDialog(engineState)
                 if (IntroState.visible) {
                     IntroScreen(onDone = {
                         introPrefs.markSeen()

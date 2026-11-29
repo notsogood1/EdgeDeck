@@ -115,4 +115,23 @@ class AttachmentLogicTest {
         assertEquals(1f, pcmLevel(ShortArray(4) { Short.MIN_VALUE }), 1e-6f)
         assertEquals(0.5f, pcmLevel(ShortArray(4) { 16384.toShort() }), 1e-4f)
     }
+
+    @Test fun `npu text-only fallback disables image and mic buttons with a reason`() {
+        val m = ModalitySupport(vision = true, audio = true, visionEvidence = "v", audioEvidence = "a")
+        val fb = com.edgedeck.domain.EncoderFallback(
+            changes = listOf("Images and audio off, text only"), originalError = "E1",
+            attempts = listOf("vision encoder NPU, audio encoder NPU" to "E1"), textOnly = true, visionOff = true, audioOff = true,
+        )
+        val textOnly = EngineState.Ready("m", BackendKind.NPU, 1, Metric.Unavailable("t"), encoderFallback = fb)
+        val support = resolveAttachmentSupport(textOnly, listOf(testEntry("m").copy(inspection = inspection(modalities = m))))!!
+        assertFalse(support.supports(AttachmentKind.IMAGE))
+        assertFalse(support.supports(AttachmentKind.AUDIO))
+        val b = attachmentButtons(support)
+        assertTrue(b.photo && b.mic)                        // still shown...
+        assertFalse(b.photoEnabled || b.cameraEnabled || b.micEnabled) // ...but disabled
+        assertTrue(b.notes.any { it.contains("first NPU attempt failed") })
+        // Without a fallback nothing changes.
+        val normal = resolveAttachmentSupport(ready, listOf(testEntry("m").copy(inspection = inspection(modalities = m))))!!
+        assertTrue(normal.supports(AttachmentKind.IMAGE))
+    }
 }

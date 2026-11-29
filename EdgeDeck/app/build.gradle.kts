@@ -11,8 +11,8 @@ android {
         applicationId = "com.edgedeck.app"
         minSdk = 31            // LiteRT NPU requires API 31+
         targetSdk = 37
-        versionCode = 9
-        versionName = "0.4.3"
+        versionCode = 10
+        versionName = "0.4.4"
         // GitHub repository checked for in-app updates (user-initiated).
         buildConfigField("String", "UPDATE_REPO", "\"notsogood1/EdgeDeck\"")
         ndk { abiFilters += "arm64-v8a" }   // Pixel 10 / Tensor G5; NPU is arm64-only
