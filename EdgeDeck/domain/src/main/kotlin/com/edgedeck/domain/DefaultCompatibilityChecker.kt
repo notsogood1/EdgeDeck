@@ -107,6 +107,14 @@ class DefaultCompatibilityChecker : CompatibilityChecker {
             findings += Finding(Severity.INFO, "$kind: not listed in the model's supported backends ${inspection.supportedBackends}.")
             return Verdict.INCOMPATIBLE
         }
+        if (inspection.webArtisanBuild == true) {
+            if (kind != BackendKind.GPU) {
+                findings += Finding(Severity.BLOCKER, "$kind: this file ${WebBuild.NO_STANDARD_DECODER}")
+                return Verdict.INCOMPATIBLE
+            }
+            findings += Finding(Severity.WARNING, WebBuild.GPU_WARNING)
+            return Verdict.COMPATIBLE_WITH_WARNINGS
+        }
         return when (kind) {
             BackendKind.CPU -> Verdict.COMPATIBLE
             BackendKind.GPU -> when (device.openClLibraryPresent) {

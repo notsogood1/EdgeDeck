@@ -62,6 +62,12 @@ data class ModelInspection(
      * null = not inspected (models imported before v0.4.2).
      */
     val npuCompiledSections: List<String>? = null,
+    /**
+     * True = the text decoder is a GPU Artisan section (`tf_lite_artisan_text_decoder`, backend constraint
+     * `gpu_artisan`): the web build for LiteRT-LM.js / WebGPU (e.g. `gemma-4-E4B-it-gpu.litertlm`), not the standard
+     * Android `tf_lite_prefill_decode` model. null = not inspected (models imported before v0.5.2).
+     */
+    val webArtisanBuild: Boolean? = null,
 )
 
 @Serializable
@@ -140,4 +146,25 @@ sealed interface ImportState {
     data class Done(val entry: ModelEntry) : ImportState
     data class Failed(val message: String) : ImportState
     data object Cancelled : ImportState
+}
+
+/** User-facing facts about web (GPU Artisan) builds, shared by the compatibility check, Library and HF browser. */
+object WebBuild {
+    const val SECTION = "tf_lite_artisan_text_decoder"
+
+    const val GPU_WARNING =
+        "GPU: this is the web build (LiteRT-LM.js / WebGPU): its text decoder is a GPU Artisan section " +
+            "($SECTION), which the model card designates for Web. On a Pixel 10 with LiteRT-LM 0.20.0 it produced " +
+            "garbled replies (issue #13). On Android use the standard file without -gpu / -web " +
+            "(e.g. gemma-4-E4B-it.litertlm), which runs on GPU and CPU."
+
+    const val NO_STANDARD_DECODER =
+        "has no standard tf_lite_prefill_decode section (web GPU Artisan build); only the GPU path can try to load it."
+
+    /** e.g. "gemma-4-E4B-it-gpu.litertlm" -> "gemma-4-E4B-it.litertlm"; null if the name has no -gpu/-web suffix. */
+    fun androidFileFor(fileName: String): String? {
+        val name = fileName.substringAfterLast('/')
+        val m = Regex("""^(.+?)[-_](gpu|web)\.litertlm$""", RegexOption.IGNORE_CASE).find(name) ?: return null
+        return m.groupValues[1] + ".litertlm"
+    }
 }

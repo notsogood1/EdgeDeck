@@ -60,7 +60,7 @@ class EdgeDeckApp : Application() {
                 // Entries inspected before vision/audio detection (v0.4.0) or NPU-compiled section detection
                 // (v0.4.2) existed are re-inspected once so those facts come from the model file.
                 runCatching {
-                    library.models.first().filter { it.inspection != null && (it.inspection?.modalities == null || it.inspection?.npuCompiledSections == null) }
+                    library.models.first().filter { it.inspection != null && (it.inspection?.modalities == null || it.inspection?.npuCompiledSections == null || it.inspection?.webArtisanBuild == null) }
                         .forEach { library.reinspect(it.id) }
                 }.onFailure { Log.w(TAG, "Modality re-inspection failed", it) }
             }

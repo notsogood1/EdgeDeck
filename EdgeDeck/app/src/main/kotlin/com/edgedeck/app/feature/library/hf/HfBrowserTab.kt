@@ -461,6 +461,13 @@ private fun FileRow(
             style = MaterialTheme.typography.bodySmall,
             color = Carbon.LightGray,
         )
+        com.edgedeck.domain.WebBuild.androidFileFor(file.fileName)?.let { androidFile ->
+            com.edgedeck.app.ui.components.Notice(
+                "Likely the web build (LiteRT-LM.js / WebGPU), going by the -gpu / -web name. On a Pixel 10 such a file " +
+                    "produced garbled replies (issue #13). For Android download $androidFile instead, if this repository has it.",
+                com.edgedeck.app.ui.components.NoticeKind.WARNING,
+            )
+        }
         val hints = HfFilenameHints.hintsFor(file.fileName)
         if (hints.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

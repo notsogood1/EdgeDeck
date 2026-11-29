@@ -28,7 +28,8 @@ class LiteRtModelInspector : ModelInspector {
             if (!file.isFile) return@withContext Result.failure(IllegalArgumentException("File not found: $filePath"))
             val fromInfo = ModelInfo.from(filePath).use { info -> read(info) }
             val kv = LiteRtLmBundleReader.readKvCacheInfo(file)
-            val base = ModalityResolution.apply(fromInfo, LiteRtLmBundleReader.readSectionModelTypes(file))
+            val sectionTypes = LiteRtLmBundleReader.readSectionModelTypes(file)
+            val base = ModalityResolution.apply(fromInfo, sectionTypes)
                 .let { b ->
                     val dynamic = when {
                         b.dynamicContext == true || kv?.dynamic == true -> true
@@ -40,6 +41,7 @@ class LiteRtModelInspector : ModelInspector {
                         kvCacheLengths = kv?.cacheLengths?.takeIf { it.isNotEmpty() },
                         dynamicContext = dynamic,
                         npuCompiledSections = LiteRtLmBundleReader.readNpuCompiledSections(file) ?: emptyList(),
+                        webArtisanBuild = sectionTypes?.let { types -> com.edgedeck.domain.WebBuild.SECTION in types },
                     )
                 }
             Result.success(

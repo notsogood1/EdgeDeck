@@ -510,6 +510,17 @@ private fun InspectionRows(i: ModelInspection) {
             ?: "Unavailable (not readable from this file)",
     )
     InfoRow(
+        "Build",
+        when (i.webArtisanBuild) {
+            true -> "Web GPU build (Artisan text decoder, for LiteRT-LM.js), not the Android model"
+            false -> "Standard (prefill/decode)"
+            null -> "Not inspected yet"
+        },
+    )
+    if (i.webArtisanBuild == true) {
+        com.edgedeck.app.ui.components.Notice(com.edgedeck.domain.WebBuild.GPU_WARNING.removePrefix("GPU: "), com.edgedeck.app.ui.components.NoticeKind.WARNING)
+    }
+    InfoRow(
         "NPU-compiled",
         i.npuCompiledSections?.let { if (it.isEmpty()) "None (no DISPATCH_OP section)" else it.joinToString(", ") }
             ?: "Not inspected yet",

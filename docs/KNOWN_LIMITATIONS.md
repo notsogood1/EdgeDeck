@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-What is unverified in EdgeDeck v0.5.1, what is limited by design, and what to expect from the build host.
+What is unverified in EdgeDeck v0.5.2, what is limited by design, and what to expect from the build host.
 
 ---
 
@@ -24,6 +24,7 @@ What is unverified in EdgeDeck v0.5.1, what is limited by design, and what to ex
 | **Live mode (v0.4.0)** | Not tested on a phone. Turn detection is a simple energy-based voice detector; replies are spoken by the phone's TextToSpeech engine (EdgeDeck prefers an offline voice and shows which is used; the engine itself decides whether a non-offline voice uses the network). Barge-in can be triggered by speaker echo on devices without echo cancellation |
 | **Background work (v0.5.0)** | Not tested on a phone. Downloads, imports and replies run in the app process; a foreground service (dataSync for downloads/imports, specialUse for a reply) keeps it alive, with a partial wake lock and a Wi-Fi lock during downloads. Android 15+ limits dataSync services to about 6 h a day: EdgeDeck then pauses downloads (partial kept). If the process is killed anyway, a partial download can be resumed from the Library; an interrupted import or reply cannot and must be restarted. Without the notification permission (Android 13+) the work still runs, but its notification is hidden |
 | **Crash log (v0.5.0)** | Java/Kotlin crashes are saved with the stack trace. Native crashes, ANRs and in-use kills come from Android's exit records on the next start; for native crashes only the readable strings of the tombstone are shown (signal, abort message, symbols), not a symbolized backtrace |
+| **Web (GPU Artisan) builds** | Files like `gemma-4-E4B-it-gpu.litertlm` are the LiteRT-LM.js / WebGPU build (`tf_lite_artisan_text_decoder`). LiteRT-LM 0.20.0 runs them through its GPU_ARTISAN executor on Android, which produced garbled replies on a Pixel 10 ([#13](https://github.com/notsogood1/EdgeDeck/issues/13)). EdgeDeck warns and does not block the GPU load; use the standard file instead |
 | **Qualcomm NPU models** | Only bundles AOT-compiled for the device's exact SoC run on its NPU (SM8850 for the US S26); SM8750/SM8650/SM8550 bundles are for other Hexagon generations |
 
 ---
