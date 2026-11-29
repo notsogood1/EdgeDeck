@@ -200,6 +200,33 @@ Full details: [Release notes v0.5.3](docs/RELEASE_NOTES_v0.5.3.md) · [v0.5.2](d
 
 ---
 
+## Compared with other local AI apps
+
+Checked on **2026-11-29** against each project's current README, website or app docs, linked below. "Not stated" means the source doesn't say: it doesn't mean the app lacks the feature, and features change often. EdgeDeck's own row lists what it is *built* to do; device testing is still limited (see [Known limitations](docs/KNOWN_LIMITATIONS.md)).
+
+| App | Runtime / model format | Accelerators named by the source | Image / audio input | Platforms | Licence / price | Remote APIs |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **EdgeDeck** | LiteRT-LM 0.20.0, `.litertlm` | CPU, GPU (OpenCL), NPU: Google Tensor G5 and Snapdragon SM8850 (NPU **not yet confirmed working on a phone**, [#1](https://github.com/notsogood1/EdgeDeck/issues/1)) | Images and audio for models that have the encoders, plus Live voice/camera mode | Android 12+ (arm64), APK from GitHub Releases | MPL-2.0, free | None |
+| [Google AI Edge Gallery](https://github.com/google-ai-edge/gallery) (1.0.23) | LiteRT / LiteRT-LM, `.litertlm` | README: not stated. Its source maps NPU/TPU to LiteRT-LM's NPU backend; its model list offers GPU/CPU for Gemma 4 | Yes: "Ask Image", "Audio Scribe", speech recognition and TTS in chat | Android 12+, iOS 17+, macOS | Apache-2.0, free | Not stated |
+| [PocketPal AI](https://github.com/a-ghorbani/pocketpal-ai) (v1.24.0) | llama.cpp, GGUF | CPU, GPU (Metal; OpenCL on Adreno), NPU (Qualcomm Hexagon) | Voice input via Whisper, TTS voices; image input not stated | Android, iOS | MIT; optional one-time "PocketPal Plus" in store builds | Optional online features (web search, remote server) |
+| [MLC Chat](https://llm.mlc.ai/docs/deploy/android.html) (MLC LLM) | MLC LLM / TVM, MLC-compiled weights | GPU: OpenCL on Adreno and Mali | Not stated | Android demo APK (built 2024-09-26 for Snapdragon 8 Gen 2), iOS | Apache-2.0, free | Not stated |
+| [ChatterUI](https://github.com/Vali-98/ChatterUI) (v0.10.0) | llama.cpp (cui-llama.rn), GGUF | Not stated | Not stated; uses the device's TTS for output | Android (APK); iOS "currently unavailable" | AGPL-3.0, free | Yes (commercial and open-source APIs) |
+| [Layla](https://www.layla-network.ai) | GGUF (llama.cpp), LiteRT-LM, PTE (ExecuTorch) | NPU (QNN) mentioned for image generation; LLM accelerators not stated | Not stated; TTS with 100+ voices via mini-apps; on-device image generation | Android, iOS | Closed source; free limited APK, full app one-time purchase | Optional "Cloud" mode |
+| [SmolChat](https://github.com/shubham0204/SmolChat-Android) (v17) | llama.cpp, GGUF | Not stated (GPU via Vulkan listed as a to-do) | Not stated | Android (Google Play) | Apache-2.0, free | Not stated |
+| [MNN Chat](https://github.com/alibaba/MNN/blob/master/apps/Android/MnnLlmChat/README.md) (0.8.3) | Alibaba MNN | App README: not stated (the MNN engine supports CPU, OpenCL, Vulkan, QNN, Hexagon and others) | Yes: image-to-text, audio-to-text, text-to-image | Android (Google Play, APK), separate iOS app | Apache-2.0, free | Not stated |
+| [Maid](https://github.com/Mobile-Artificial-Intelligence/maid) (v3.0.0) | llama.cpp, GGUF | Not stated | Not stated; TTS via companion app Maise | Android (Google Play) | MIT, free | Yes (Anthropic, Mistral, Ollama, OpenAI and others) |
+
+**Where EdgeDeck differs:**
+* **NPU builds for the Pixel's Tensor TPU:** it runs Google's `.litertlm` NPU files and reports each backend step it can prove (available → supported → initialized → inference active → telemetry confirmed) instead of a single "using NPU" label.
+* **No silent fallback:** if a backend fails, it doesn't quietly switch to another one.
+* **One APK for Tensor and Snapdragon NPUs.**
+
+**Where it's narrower:**
+* **Formats:** only `.litertlm` files, so no GGUF.
+* **Platforms:** Android only, arm64, no app store.
+* **Online options:** no remote APIs, agents or image generation.
+* **Device testing:** much less of it than the established apps.
+
 ## Getting started
 
 ### Requirements
