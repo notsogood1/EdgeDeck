@@ -318,6 +318,7 @@ committed.
 | [Release notes v0.4.4](docs/RELEASE_NOTES_v0.4.4.md) | What's new in v0.4.4 |
 | [Release notes v0.4.3](docs/RELEASE_NOTES_v0.4.3.md) | What's new in v0.4.3 |
 | [Third-party notices](THIRD_PARTY_NOTICES.md) | Licenses of bundled libraries |
+| [Converting your own model](docs/CUSTOM_MODELS.md) | Non-Google vision model (LFM2-VL) to `.litertlm`: Kaggle notebook, context size, what isn't possible |
 | [Release notes v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) | What's new in v0.4.2 |
 | [Release notes v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) | What's new in v0.4.1 |
 | [Release notes v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) | What's new in v0.4.0 |
