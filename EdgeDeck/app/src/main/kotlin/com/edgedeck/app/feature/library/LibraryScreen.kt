@@ -439,6 +439,9 @@ private fun EngineStateSection(state: EngineState?) {
                 metric = state.runtimeInitSec,
                 format = { v -> if (v is Double) "%.2f s".format(Locale.ROOT, v) else v.toString() },
             )
+            state.encoderNote?.let {
+                com.edgedeck.app.ui.components.Notice(it, com.edgedeck.app.ui.components.NoticeKind.WARNING)
+            }
         }
         is EngineState.Failed -> Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 4.dp)) {
             Icon(Icons.Outlined.ErrorOutline, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -446,6 +449,7 @@ private fun EngineStateSection(state: EngineState?) {
             Column {
                 Text("Load failed on ${state.backend.name}", style = MaterialTheme.typography.titleSmall)
                 Text(state.message, style = MaterialTheme.typography.bodySmall)
+                state.diagnostics?.let { com.edgedeck.app.ui.components.DiagnosticsBlock(it) }
                 Text(
                     "EdgeDeck does not try another backend automatically. Choose one explicitly with Load.",
                     style = MaterialTheme.typography.bodySmall,

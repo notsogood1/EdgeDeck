@@ -33,6 +33,15 @@
             android:name="libOpenCL.so"
             android:required="false" />
 
+        <!-- Google Tensor TPU stack. libedgetpu_litert.so / libedgetpu_util.so come from the LiteRT Google Tensor
+             dispatch AAR; these two are also declared by Google's AI Edge Gallery for Pixel NPU runs. -->
+        <uses-native-library
+            android:name="libedgetpu_tachyon.google.so"
+            android:required="false" />
+        <uses-native-library
+            android:name="libedgetpu_client.google.so"
+            android:required="false" />
+
 
         <!-- Camera captures (TakePicture) are written to cacheDir/camera and then copied into app storage. -->
         <provider

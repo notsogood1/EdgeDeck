@@ -145,15 +145,23 @@ class LiteRtInferenceEngine(
                 // Encoders follow the model's inspected modalities; their backends come from Settings.
                 val encoders = EncoderPlanner.plan(model.inspection, settings)
                 val result = try {
-                    initializeLocked(model, backend, settings, encoders)
+                    if (backend == BackendKind.NPU) {
+                        loadNpuLocked(model, settings, encoders)
+                    } else {
+                        try {
+                            initializeLocked(model, backend, settings, encoders)
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (t: Throwable) {
+                            Log.e(TAG, "Engine init with $backend (encoders: $encoders) failed", t)
+                            EngineState.Failed(model.id, backend, EncoderPlanner.failureMessage(backend, encoders, describe(t)))
+                        }
+                    }
                 } catch (ce: CancellationException) {
                     closeNativeLocked()
                     _state.value = EngineState.Idle
                     refreshStatus()
                     throw ce
-                } catch (t: Throwable) {
-                    Log.e(TAG, "Engine init with $backend (encoders: $encoders) failed", t)
-                    EngineState.Failed(model.id, backend, EncoderPlanner.failureMessage(backend, encoders, describe(t)))
                 }
                 if (result is EngineState.Ready) generationErrors.remove(backend)
                 _state.value = result
@@ -163,16 +171,51 @@ class LiteRtInferenceEngine(
         }
     }
 
+    /**
+     * NPU load: the text decoder always stays on the NPU. If engine creation fails, the vision/audio encoders are
+     * moved to LiteRT-LM's defaults and then dropped (text only), per [NpuLoadLadder]; every failed configuration is
+     * reported with the loaded engine or in the final error, together with on-device diagnostics.
+     */
+    private fun loadNpuLocked(model: ModelEntry, settings: AppSettings, configured: EncoderPlan): EngineState {
+        val marker = NpuDiagnostics.marker()
+        val failures = mutableListOf<Pair<EncoderPlan, String>>()
+        for (plan in NpuLoadLadder.attempts(configured)) {
+            try {
+                // After a failure, raise native logging so the diagnostics capture the runtime's own messages.
+                val result = initializeLocked(model, BackendKind.NPU, settings, plan, verboseNative = failures.isNotEmpty())
+                if (result is EngineState.Ready && failures.isNotEmpty()) {
+                    val note = listOfNotNull(NpuLoadLadder.recoveredNote(failures, plan), result.encoderNote).joinToString(" ")
+                    Log.w(TAG, note)
+                    return result.copy(encoderNote = note)
+                }
+                return result
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Log.e(TAG, "NPU engine init (${NpuLoadLadder.label(plan)}) failed", t)
+                failures += plan to describe(t)
+            }
+        }
+        val diagnostics = try {
+            NpuDiagnostics.report(currentSocVendor(), context.applicationInfo.nativeLibraryDir, marker)
+        } catch (t: Throwable) {
+            "Diagnostics unavailable: ${t.message}"
+        }
+        Log.e(TAG, diagnostics)
+        return EngineState.Failed(model.id, BackendKind.NPU, NpuLoadLadder.failedMessage(failures), diagnostics)
+    }
+
     private fun initializeLocked(
         model: ModelEntry,
         backend: BackendKind,
         settings: AppSettings,
         encoders: EncoderPlan,
+        verboseNative: Boolean = false,
     ): EngineState {
         if (!File(model.filePath).isFile) {
             return EngineState.Failed(model.id, backend, "Model file not found: ${model.filePath}")
         }
-        val severityName = LogSeverityNames.normalize(settings.nativeLogSeverity)
+        val severityName = if (verboseNative) "VERBOSE" else LogSeverityNames.normalize(settings.nativeLogSeverity)
         if (severityName == null) {
             Log.w(TAG, "Unknown native log severity '${settings.nativeLogSeverity}', leaving runtime default")
         } else {

@@ -31,7 +31,7 @@
 
 ### Latest release
 
-**Latest release: v0.4.2** — [release notes](docs/RELEASE_NOTES_v0.4.2.md) |
+**Latest release: v0.4.3** — [release notes](docs/RELEASE_NOTES_v0.4.3.md) |
 [download from GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases/latest) |
 [all releases](https://github.com/notsogood1/EdgeDeck/releases)
 
@@ -53,7 +53,18 @@ EdgeDeck reports what it can prove and nothing more. A backend is only shown as 
 runtime said so, a metric it cannot measure is shown as *Unavailable* (never 0), and a failed backend is
 never silently replaced by another one.
 
-### What's new in v0.4.2
+### What's new in v0.4.3
+
+* **Pixel 10 NPU load failure, continued** ([#1](https://github.com/notsogood1/EdgeDeck/issues/1)): v0.4.2 still failed
+  with the same error, so the context setting was not the cause. v0.4.3:
+  * declares the Tensor vendor libraries `libedgetpu_tachyon.google.so` and `libedgetpu_client.google.so`, as Google's
+    AI Edge Gallery does;
+  * if NPU engine creation fails, retries with the text decoder still on the NPU, first with vision GPU + audio CPU,
+    then text only, and shows every configuration that failed (the main backend is never switched);
+  * if all fail, shows copyable **NPU diagnostics**: Tensor vendor libraries found/loadable by the app, bundled
+    LiteRT libraries, and the app's native log for the load.
+
+### v0.4.2
 
 * **Fixes NPU loading of multimodal models** (seen on a Pixel 10 with the official Gemma 4 E2B Tensor_G5 bundle,
   where v0.4.1 failed with `Failed to create engine … litert_compiled_model.cc:578`):
@@ -114,7 +125,7 @@ never silently replaced by another one.
 * **Chat quick model switcher** with per-model backend, generation parameters and system prompt.
 * **Simpler backend ladder** and **target SoC from the bundle's LiteRT build stamp**.
 
-Full details: [Release notes v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) · [v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) · [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) · [v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
+Full details: [Release notes v0.4.3](docs/RELEASE_NOTES_v0.4.3.md) · [v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) · [v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) · [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) · [v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
 
 ---
 
@@ -254,6 +265,7 @@ committed.
 | [Known limitations](docs/KNOWN_LIMITATIONS.md) | What is unverified, and what is by design |
 | [Test results](docs/TEST_RESULTS.md) | Build and unit test results |
 | [aapt2 on ARM64](docs/AAPT2_ARM64.md) | Building aapt2 natively for a linux-arm64 build host |
+| [Release notes v0.4.3](docs/RELEASE_NOTES_v0.4.3.md) | What's new in v0.4.3 |
 | [Release notes v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) | What's new in v0.4.2 |
 | [Release notes v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) | What's new in v0.4.1 |
 | [Release notes v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) | What's new in v0.4.0 |

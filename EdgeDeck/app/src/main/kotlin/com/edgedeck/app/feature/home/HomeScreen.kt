@@ -203,9 +203,12 @@ private fun EngineStateBlock(state: HomeUiState) {
             engine.visionBackend?.let { InfoRow("Vision encoder", it.name) }
             engine.audioBackend?.let { InfoRow("Audio encoder", it.name) }
             engine.contextNote?.let { Notice(it, NoticeKind.INFO) }
-            engine.encoderNote?.let { Notice(it, NoticeKind.INFO) }
+            engine.encoderNote?.let { Notice(it, NoticeKind.WARNING) }
         }
-        is EngineState.Failed -> Notice(engine.message, NoticeKind.ERROR)
+        is EngineState.Failed -> {
+            Notice(engine.message, NoticeKind.ERROR)
+            engine.diagnostics?.let { com.edgedeck.app.ui.components.DiagnosticsBlock(it) }
+        }
         else -> Unit
     }
 }

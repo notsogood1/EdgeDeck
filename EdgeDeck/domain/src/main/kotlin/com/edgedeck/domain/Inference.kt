@@ -28,7 +28,13 @@ sealed interface EngineState {
         val activationPrecision: String? = null,
     ) : EngineState
     /** Initialization with [backend] failed. No other backend is tried automatically. */
-    data class Failed(val modelId: String, val backend: BackendKind, val message: String) : EngineState
+    data class Failed(
+        val modelId: String,
+        val backend: BackendKind,
+        val message: String,
+        /** On-device facts for an NPU failure (vendor libraries, native log excerpt), for copying into a report. */
+        val diagnostics: String? = null,
+    ) : EngineState
 }
 
 /** Streaming events from one generation. */
