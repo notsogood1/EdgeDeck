@@ -89,6 +89,8 @@ class ModelImporter(
             } catch (e: CancellationException) {
                 out.trySend(ImportState.Cancelled)
                 throw e
+            } catch (e: ImportLimitExceeded) {
+                out.send(ImportState.Failed(e.message ?: "Import stopped: limit exceeded."))
             } catch (e: Exception) {
                 out.send(ImportState.Failed("Import failed: ${e.describe()}"))
             } finally {
@@ -201,6 +203,7 @@ class ModelImporter(
             var copied = 0L
             var lastReportedBytes = 0L
             var lastReportedAt = nanoTime()
+            var nextSpaceCheckAt = 0L
             out.send(ImportState.Copying(0L, totalBytes))
             documents.open(uri).use { input ->
                 FileOutputStream(partFile).use { output ->
@@ -209,6 +212,11 @@ class ModelImporter(
                         val read = input.read(buffer)
                         if (read < 0) break
                         if (read == 0) continue
+                        // Never trust the provider beyond what it declared, and never fill the volume (code
+                        // scanning alert #1, CWE-400): a provider can report a small/unknown size and stream forever.
+                        ImportLimits.check(copied + read, totalBytes, nextSpaceCheckAt) { files.availableBytes() }
+                            ?.let { throw ImportLimitExceeded(it) }
+                        if (copied + read >= nextSpaceCheckAt) nextSpaceCheckAt = copied + read + ImportLimits.SPACE_CHECK_STEP_BYTES
                         output.write(buffer, 0, read)
                         digest.update(buffer, 0, read)
                         copied += read
@@ -290,5 +298,34 @@ class ModelImporter(
         const val PROGRESS_STEP_BYTES = 4L shl 20
         const val PROGRESS_INTERVAL_NANOS = 200_000_000L
         const val FREE_SPACE_RESERVE_BYTES = 64L shl 20
+    }
+}
+
+/** Thrown when a document stream breaks an [ImportLimits] rule; reported as a failed import, partial file deleted. */
+internal class ImportLimitExceeded(message: String) : Exception(message)
+
+/** Limits enforced while streaming a picked document into app storage (pure, unit-tested). */
+internal object ImportLimits {
+    /** Re-check free space at least every this many bytes copied. */
+    const val SPACE_CHECK_STEP_BYTES = 64L shl 20
+    /** Bytes that must stay free on the volume while copying. */
+    const val FREE_SPACE_RESERVE_BYTES = 64L shl 20
+
+    /**
+     * Error text if writing up to [afterWrite] bytes breaks a limit, else null. [declared] is the provider's size
+     * (null = unknown): the stream may not exceed it. Free space is re-read (via [available]) once [afterWrite] reaches
+     * [nextSpaceCheckAt], and the copy stops before the volume drops below [FREE_SPACE_RESERVE_BYTES].
+     */
+    fun check(afterWrite: Long, declared: Long?, nextSpaceCheckAt: Long, available: () -> Long): String? {
+        if (declared != null && afterWrite > declared) {
+            return "Import stopped: the file sent more data than its reported size (${formatBytes(declared)})."
+        }
+        if (afterWrite >= nextSpaceCheckAt) {
+            val free = available()
+            if (free - SPACE_CHECK_STEP_BYTES < FREE_SPACE_RESERVE_BYTES) {
+                return "Import stopped: storage is almost full (${formatBytes(free)} free after ${formatBytes(afterWrite)} copied)."
+            }
+        }
+        return null
     }
 }

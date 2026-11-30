@@ -24,12 +24,30 @@ sealed interface TtsInfo {
         val offlineVoicePicked: Boolean,
     ) : TtsInfo
     data class Unavailable(val reason: String) : TtsInfo
+
+    companion object {
+        /**
+         * The engine's default voice is used only if it reports isNetworkConnectionRequired == false; otherwise speech
+         * is off, so reply text is never handed to a voice that may synthesize it online.
+         */
+        fun offlineOnly(engineLabel: String, enginePackage: String, voiceName: String?, voiceLocale: String?, networkRequired: Boolean?): TtsInfo =
+            if (networkRequired == false) {
+                Ready(engineLabel, enginePackage, voiceName, voiceLocale, false, offlineVoicePicked = false)
+            } else {
+                Unavailable(
+                    "No offline voice is installed for this language in $engineLabel" +
+                        (if (networkRequired == true) " (its default voice needs the network)" else " (it doesn't say whether its voice is offline)") +
+                        ", so spoken replies are off and reply text stays on the phone. Install an offline voice in " +
+                        "Android Settings → Text-to-speech output, then reopen Live mode. Replies are shown as text.",
+                )
+            }
+    }
 }
 
 /**
- * [LiveSpeaker] over [TextToSpeech] (QUEUE_ADD per sentence). Prefers an installed voice with
- * isNetworkConnectionRequired == false; if none exists the engine's default voice is used and the
- * UI says the voice may need network (the TTS engine is another app; EdgeDeck sends no data).
+ * [LiveSpeaker] over [TextToSpeech] (QUEUE_ADD per sentence). Uses only voices with
+ * isNetworkConnectionRequired == false: an installed offline voice, else the default voice if it is offline.
+ * Without one, speech is off and replies are text only, so reply text never goes to an online voice.
  */
 class AndroidTtsSpeaker(context: Context) : LiveSpeaker {
     private val lock = Any()
@@ -91,10 +109,10 @@ class AndroidTtsSpeaker(context: Context) : LiveSpeaker {
         }
         runCatching { tts.setLanguage(locale) }
         val current = runCatching { tts.voice }.getOrNull()
-        return TtsInfo.Ready(
-            engineLabel, enginePackage,
-            current?.name, current?.locale?.toLanguageTag(), current?.isNetworkConnectionRequired, false,
-        )
+        // Only speak with a voice that reports it works offline: an online (or unknown) voice would send reply
+        // text to the TTS engine's servers, and Live mode promises nothing leaves the phone (code scanning alert #3,
+        // CWE-359).
+        return TtsInfo.offlineOnly(engineLabel, enginePackage, current?.name, current?.locale?.toLanguageTag(), current?.isNetworkConnectionRequired)
     }
 
     private val listener = object : UtteranceProgressListener() {

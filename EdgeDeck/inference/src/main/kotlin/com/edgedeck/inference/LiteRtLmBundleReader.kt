@@ -26,6 +26,10 @@ object LiteRtLmBundleReader {
 
     private val MAGIC = "LITERTLM".toByteArray(Charsets.US_ASCII)
     private const val DISPATCH_OP = "DISPATCH_OP"
+    /** Upper bound for a LiteRtStamp buffer (the format is 250 bytes). */
+    internal const val MAX_STAMP_BYTES = 4096
+    /** Upper bound for any flatbuffer string EdgeDeck reads (section types, metadata keys, signature names). */
+    internal const val MAX_STRING_BYTES = 4096
     private const val HEADER_END_OFFSET_POS = 24L
     private const val HEADER_BEGIN = 32L
     private const val DATA_TYPE_TFLITE_MODEL = 3
@@ -229,11 +233,15 @@ object LiteRtLmBundleReader {
             val bufferIndex = fb.scalarField(md, 6, 4)?.toInt() ?: return null
             if (bufferIndex < 0 || bufferIndex >= buffers.count) return null
             val buf = fb.vectorTable(buffers, bufferIndex)
-            val bytes = fb.vectorField(buf, 4)?.takeIf { it.count > 0 }?.let { fb.bytes(it.start, it.count) }
+            // Both stamp forms are capped: the stamp is 250 bytes, and an untrusted file must not make the reader
+            // allocate an arbitrary amount (code scanning alert #2, CWE-770).
+            val inline = fb.vectorField(buf, 4)?.takeIf { it.count > 0 }
+            if (inline != null && inline.count > MAX_STAMP_BYTES) return null
+            val bytes = inline?.let { fb.bytes(it.start, it.count) }
                 ?: run {
                     val off = fb.scalarField(buf, 6, 8) ?: return null
                     val size = fb.scalarField(buf, 8, 8) ?: return null
-                    if (off <= 0 || size <= 0 || size > 4096 || base + off + size > end) return null
+                    if (off <= 0 || size <= 0 || size > MAX_STAMP_BYTES || base + off + size > end) return null
                     fb.bytes(base + off, size.toInt())
                 }
             return parseStamp(bytes)
@@ -306,8 +314,9 @@ object LiteRtLmBundleReader {
             return slot + u32(slot)
         }
 
+        /** Strings in the files EdgeDeck reads are short names; anything longer than [MAX_STRING_BYTES] is ignored. */
         fun stringField(table: Long, voffset: Int): String? = vectorField(table, voffset)?.let {
-            String(bytes(it.start, it.count), Charsets.UTF_8)
+            if (it.count > MAX_STRING_BYTES) null else String(bytes(it.start, it.count), Charsets.UTF_8)
         }
     }
 

@@ -219,4 +219,13 @@ class LiteRtLmBundleReaderTest {
             LiteRtLmBundleReader.readNpuCompiledSections(file),
         )
     }
+
+    /** Code scanning alert #2: the reader never allocates more than its caps for stamps and strings. */
+    @Test fun stampAndStringCapsAreSmall() {
+        assertTrue(LiteRtLmBundleReader.MAX_STAMP_BYTES in 250..4096)
+        assertTrue(LiteRtLmBundleReader.MAX_STRING_BYTES <= 4096)
+        // A real container still reads normally with the caps in place.
+        assertEquals("Tensor_G5", LiteRtLmBundleReader.readBuildStamp(fixture())?.socModel)
+        assertEquals(listOf("tf_lite_prefill_decode"), LiteRtLmBundleReader.readSectionModelTypes(fixture()))
+    }
 }

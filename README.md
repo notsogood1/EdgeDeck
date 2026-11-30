@@ -31,7 +31,7 @@
 
 ### Latest release
 
-**Latest release: v0.5.4** — [release notes](docs/RELEASE_NOTES_v0.5.4.md) |
+**Latest release: v0.5.5** — [release notes](docs/RELEASE_NOTES_v0.5.5.md) |
 [download from GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases/latest) |
 [all releases](https://github.com/notsogood1/EdgeDeck/releases)
 
@@ -53,7 +53,16 @@ EdgeDeck reports what it can prove and nothing more. A backend is only shown as 
 runtime said so, a metric it cannot measure is shown as *Unavailable* (never 0), and a failed backend is
 never silently replaced by another one.
 
-### What's new in v0.5.4
+### What's new in v0.5.5
+
+* **Security hardening** (fixes for GitHub's 4 open code-scanning alerts):
+  * imports can't fill the storage or exceed the file's reported size;
+  * model files can't make the file reader allocate huge buffers;
+  * Hugging Face and update-check responses are read with a size limit;
+  * Live mode speaks only with an **offline** voice, so reply text never goes to an online voice (no offline voice →
+    replies are shown as text).
+
+### v0.5.4
 
 * **Fixes chats failing with LFM3-Omni-2B on GPU** ([#14](https://github.com/notsogood1/EdgeDeck/issues/14)): the
   audio encoder no longer runs on the GPU, where LiteRT-LM failed to build it when a conversation started. Audio runs
@@ -178,7 +187,7 @@ never silently replaced by another one.
 * **Chat quick model switcher** with per-model backend, generation parameters and system prompt.
 * **Simpler backend ladder** and **target SoC from the bundle's LiteRT build stamp**.
 
-Full details: [Release notes v0.5.4](docs/RELEASE_NOTES_v0.5.4.md) · [v0.5.3](docs/RELEASE_NOTES_v0.5.3.md) · [v0.5.2](docs/RELEASE_NOTES_v0.5.2.md) · [v0.5.1](docs/RELEASE_NOTES_v0.5.1.md) · [v0.5.0](docs/RELEASE_NOTES_v0.5.0.md) · [v0.4.4](docs/RELEASE_NOTES_v0.4.4.md) · [v0.4.3](docs/RELEASE_NOTES_v0.4.3.md) · [v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) · [v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) · [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) · [v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
+Full details: [Release notes v0.5.5](docs/RELEASE_NOTES_v0.5.5.md) · [v0.5.4](docs/RELEASE_NOTES_v0.5.4.md) · [v0.5.3](docs/RELEASE_NOTES_v0.5.3.md) · [v0.5.2](docs/RELEASE_NOTES_v0.5.2.md) · [v0.5.1](docs/RELEASE_NOTES_v0.5.1.md) · [v0.5.0](docs/RELEASE_NOTES_v0.5.0.md) · [v0.4.4](docs/RELEASE_NOTES_v0.4.4.md) · [v0.4.3](docs/RELEASE_NOTES_v0.4.3.md) · [v0.4.2](docs/RELEASE_NOTES_v0.4.2.md) · [v0.4.1](docs/RELEASE_NOTES_v0.4.1.md) · [v0.4.0](docs/RELEASE_NOTES_v0.4.0.md) · [v0.3.1](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3.0](docs/RELEASE_NOTES_v0.3.0.md) · [v0.2.1](docs/RELEASE_NOTES_v0.2.1.md) · [v0.2.0](docs/RELEASE_NOTES_v0.2.0.md).
 
 ---
 
@@ -209,7 +218,7 @@ Full details: [Release notes v0.5.4](docs/RELEASE_NOTES_v0.5.4.md) · [v0.5.3](d
 
 ## Compared with other local AI apps
 
-Checked on **2026-11-29** against each project's current README, website or app docs, linked below. "Not stated" means the source doesn't say: it doesn't mean the app lacks the feature, and features change often. EdgeDeck's own row lists what it is *built* to do; device testing is still limited (see [Known limitations](docs/KNOWN_LIMITATIONS.md)).
+Checked on **2026-11-29** against each project's current README, website or app docs, linked below. "Box" is taken to mean **Chatbox** (Chatbox AI): no well-known local AI app is called just "Box", and Chatbox is the closest widely used match. Desktop apps (Jan, Ollama, LM Studio) and Apple-only apps are included for context, though EdgeDeck is an Android phone app. "Not stated" means the source doesn't say: it doesn't mean the app lacks the feature, and features change often. EdgeDeck's own row lists what it is *built* to do; device testing is still limited (see [Known limitations](docs/KNOWN_LIMITATIONS.md)).
 
 | App | Runtime / model format | Accelerators named by the source | Image / audio input | Platforms | Licence / price | Remote APIs |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -222,6 +231,13 @@ Checked on **2026-11-29** against each project's current README, website or app 
 | [SmolChat](https://github.com/shubham0204/SmolChat-Android) (v17) | llama.cpp, GGUF | Not stated (GPU via Vulkan listed as a to-do) | Not stated | Android (Google Play) | Apache-2.0, free | Not stated |
 | [MNN Chat](https://github.com/alibaba/MNN/blob/master/apps/Android/MnnLlmChat/README.md) (0.8.3) | Alibaba MNN | App README: not stated (the MNN engine supports CPU, OpenCL, Vulkan, QNN, Hexagon and others) | Yes: image-to-text, audio-to-text, text-to-image | Android (Google Play, APK), separate iOS app | Apache-2.0, free | Not stated |
 | [Maid](https://github.com/Mobile-Artificial-Intelligence/maid) (v3.0.0) | llama.cpp, GGUF | Not stated | Not stated; TTS via companion app Maise | Android (Google Play) | MIT, free | Yes (Anthropic, Mistral, Ollama, OpenAI and others) |
+| [Chatbox](https://github.com/chatboxai/chatbox) (Community Edition v1.24.4) | A client: talks to cloud providers and to local models through Ollama; no built-in on-device runtime stated | n/a (the server runs the model) | Image generation via DALL·E 3; image/voice input not stated | Windows, macOS, Linux, iOS, Android | GPL-3.0 (Community Edition), free | Yes (OpenAI, Claude, Gemini, Azure and others) |
+| [Jan](https://github.com/janhq/jan) (v0.8.8) | llama.cpp (bundled engine), models from Hugging Face | Build variants for CPU and CUDA; Metal on Apple Silicon | Not stated | Windows, macOS, Linux (no phone app stated) | Apache-2.0, free | Yes (OpenAI, Anthropic, Mistral, Groq and others); local OpenAI-compatible server |
+| [Ollama](https://github.com/ollama/ollama) (v0.40.19) | Ollama runtime, its model library | Not stated in the README | Not stated in the README | macOS, Windows, Linux, Docker (phones only through third-party clients) | MIT, free | Optional cloud models; REST API |
+| [LM Studio](https://lmstudio.ai) | LM Studio runtime with MLX and llama.cpp | Not stated on the page checked | Real-time voice transcription (in its "Bionic" agent) | Desktop (download page shows x64; other platforms not checked) | Closed source; price not stated on the page checked | Not stated |
+| [Private LLM](https://privatellm.app) | Own quantization (not llama.cpp or MLX), 140+ models | Not stated | Vision models in the "Private LLM 2" beta | iPhone, iPad, Mac | Closed source; one-time purchase, no subscription | Web search in the 2 beta |
+| [Locally AI](https://locallyai.app) | MLX | Apple Silicon | Vision models; on-device voice mode | iPhone, iPad, Mac | Not stated | Not stated |
+| [Liquid Apollo](https://www.liquid.ai/apollo) | Liquid AI's models (runtime not stated) | Not stated | Not stated | Not stated on the page checked | Not stated | "Cloud-free" per the page |
 
 **Where EdgeDeck differs:**
 * **NPU builds for the Pixel's Tensor TPU:** it runs Google's `.litertlm` NPU files and reports each backend step it can prove (available → supported → initialized → inference active → telemetry confirmed) instead of a single "using NPU" label.
@@ -345,6 +361,7 @@ committed.
 | [Known limitations](docs/KNOWN_LIMITATIONS.md) | What is unverified, and what is by design |
 | [Test results](docs/TEST_RESULTS.md) | Build and unit test results |
 | [aapt2 on ARM64](docs/AAPT2_ARM64.md) | Building aapt2 natively for a linux-arm64 build host |
+| [Release notes v0.5.5](docs/RELEASE_NOTES_v0.5.5.md) | What's new in v0.5.5 |
 | [Release notes v0.5.4](docs/RELEASE_NOTES_v0.5.4.md) | What's new in v0.5.4 |
 | [Release notes v0.5.3](docs/RELEASE_NOTES_v0.5.3.md) | What's new in v0.5.3 |
 | [Release notes v0.5.2](docs/RELEASE_NOTES_v0.5.2.md) | What's new in v0.5.2 |

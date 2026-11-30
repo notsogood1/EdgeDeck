@@ -1,5 +1,6 @@
 package com.edgedeck.data.hf
 
+import com.edgedeck.data.net.readBounded
 import com.edgedeck.data.library.describe
 import com.edgedeck.domain.HfModelDetails
 import com.edgedeck.domain.HfModelSummary
@@ -43,7 +44,7 @@ class HuggingFaceClient(
                 HttpRequest(url, mapOf("User-Agent" to userAgent, "Accept" to "application/json")),
             ).use { response ->
                 if (response.code != 200) throw HuggingFaceException(httpErrorMessage(response, subject))
-                response.body.readBytes().decodeToString()
+                response.body.readBounded(com.edgedeck.data.net.ResponseLimits.HF_API_BYTES).decodeToString()
             }
         } catch (e: IOException) {
             throw HuggingFaceException(networkErrorMessage(e, hostOf(url)), e)

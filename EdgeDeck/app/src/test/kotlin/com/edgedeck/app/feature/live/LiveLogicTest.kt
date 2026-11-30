@@ -160,3 +160,13 @@ class LiveLogicTest {
         }
     }
 }
+
+/** Code scanning alert #3: Live mode only speaks with a voice that reports it works offline. */
+class TtsOfflineOnlyTest {
+    @org.junit.Test fun onlineOrUnknownDefaultVoiceTurnsSpeechOff() {
+        org.junit.Assert.assertTrue(TtsInfo.offlineOnly("Engine", "pkg", "v", "en-US", networkRequired = true) is TtsInfo.Unavailable)
+        org.junit.Assert.assertTrue(TtsInfo.offlineOnly("Engine", "pkg", null, null, networkRequired = null) is TtsInfo.Unavailable)
+        val ok = TtsInfo.offlineOnly("Engine", "pkg", "v", "en-US", networkRequired = false)
+        org.junit.Assert.assertTrue(ok is TtsInfo.Ready && ok.networkRequired == false)
+    }
+}

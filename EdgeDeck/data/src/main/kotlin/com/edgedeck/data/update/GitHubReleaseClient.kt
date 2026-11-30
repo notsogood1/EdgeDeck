@@ -1,5 +1,6 @@
 package com.edgedeck.data.update
 
+import com.edgedeck.data.net.readBounded
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -42,7 +43,7 @@ class GitHubReleaseClient(
                 .mapKeys { it.key.lowercase() }
                 .mapValues { it.value.firstOrNull().orEmpty() }
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.use { it.readBytes().decodeToString() }.orEmpty()
+            val body = stream?.use { it.readBounded(com.edgedeck.data.net.ResponseLimits.GITHUB_API_BYTES).decodeToString() }.orEmpty()
             GitHubResponses.interpret(code, headers, body, listEndpoint = includePrereleases)
         } catch (e: IOException) {
             ReleaseFetchResult.NetworkError(e.describe())

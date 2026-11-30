@@ -231,12 +231,12 @@ LiteRT-LM ─► libLiteRt.so ─► libLiteRtDispatch_GoogleTensor.so ─► /v
 **Live mode** (`feature/live/`, full screen from a chat):
 1. **Listening:** the mic streams 16 kHz PCM into `EnergyVad`, a deliberately simple voice detector. It measures loudness per 20 ms frame against an adaptive noise floor: 150 ms of sound starts an utterance, 800 ms of quiet ends it, with a 15 s cap. *Why simple:* it's predictable and fully unit-tested. It isn't a speech classifier, so loud noise also counts.
 2. **Sending:** at the end of an utterance, `LiveController` saves the audio as WAV and, if the camera is on and the model has vision, the newest camera frame as JPEG. It stores a USER message (empty text plus those attachments) and calls the same `engine.generate` as chat.
-3. **Speaking:** reply tokens go through `SentenceSplitter` into Android **TextToSpeech** sentence by sentence, so it starts speaking before the reply is finished. An offline voice is preferred.
+3. **Speaking:** reply tokens go through `SentenceSplitter` into Android **TextToSpeech** sentence by sentence, so it starts speaking before the reply is finished. Only a voice that reports it works offline is used (v0.5.5); without one, replies are text only, so reply text never goes to an online TTS service.
 4. **Barge-in:** speaking while it answers stops the speech and the generation, and your speech becomes the next turn. While it talks, the detector's threshold is raised to resist speaker echo.
 5. **Without audio support:** a model with vision but no audio uses a camera + typed question mode.
 6. **Leaving:** leaving the screen or going to the background stops the mic, speech and generation.
 
-⚠ **Not sure:** Live mode and media inputs haven't been tested on a phone. Whether the TTS engine uses the network for a non-offline voice is up to the engine, not EdgeDeck.
+⚠ **Not sure:** Live mode and media inputs haven't been tested on a phone. EdgeDeck relies on the TTS engine's own `isNetworkConnectionRequired` report for each voice.
 
 ---
 
