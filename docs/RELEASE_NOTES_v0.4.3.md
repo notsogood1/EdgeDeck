@@ -1,5 +1,8 @@
 **EdgeDeck v0.4.3** continues the Pixel 10 NPU load fix ([#1](https://github.com/notsogood1/EdgeDeck/issues/1)): it declares the Google Tensor vendor libraries Google's own app uses, retries a failed NPU load with the encoders off the NPU, and captures on-device diagnostics if it still fails. Installs over v0.4.2 in place.
 
+> [!NOTE]
+> **Historical release record:** Qualcomm/S26 runtime details and device-support claims in this note are not current. The current source targets Pixel 10 / Google Tensor G5 for NPU use.
+
 > [!IMPORTANT]
 > v0.4.2 still failed with the same error, so the v0.4.2 context fix was not the cause. The cause is **not yet confirmed**: v0.4.3 targets the most likely one and collects what's needed to pin it down. Untested on a phone. EdgeDeck ships no model.
 

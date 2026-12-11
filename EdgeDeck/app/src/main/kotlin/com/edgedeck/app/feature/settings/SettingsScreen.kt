@@ -1,5 +1,10 @@
 package com.edgedeck.app.feature.settings
 
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.pm.PackageManager
+import android.widget.Toast
 import com.edgedeck.domain.usesTunableContextAndPrecision
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +27,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -28,11 +36,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.edgedeck.app.feature.update.UpdatesSection
+import com.edgedeck.app.server.ApiServerState
+import com.edgedeck.app.server.OpenAiApiController
 import com.edgedeck.app.ui.components.EdgeDeckTopBar
 import com.edgedeck.app.ui.components.InfoRow
 import com.edgedeck.app.ui.components.MonoSegmentedControl
@@ -73,6 +84,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = koinViewModel()) {
                 SystemPromptSection(current.defaultSystemPrompt) { prompt ->
                     viewModel.update { it.copy(defaultSystemPrompt = prompt) }
                 }
+                ApiServerSection()
                 UpdatesSection()
                 AboutSection()
             }
@@ -370,6 +382,120 @@ private fun SystemPromptSection(saved: String, onSave: (String) -> Unit) {
 }
 
 @Composable
+private fun ApiServerSection() {
+    val context = LocalContext.current
+    val api = org.koin.compose.koinInject<OpenAiApiController>()
+    val state by api.state.collectAsStateWithLifecycle()
+    val hasApiKey by api.hasApiKey.collectAsStateWithLifecycle()
+    var oneTimeKey by remember { mutableStateOf<String?>(null) }
+    var showRevoke by remember { mutableStateOf(false) }
+    var notificationDenied by remember { mutableStateOf(false) }
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        notificationDenied = !granted
+        api.requestStart()
+    }
+
+    SectionCard(title = "OpenAI-compatible API server") {
+        Text(
+            "Serve the currently loaded model to OpenAI-compatible clients. Text chat and SSE streaming are supported; " +
+                "requests are not added to EdgeDeck chat history or performance history.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Carbon.LightGray,
+        )
+        Text(
+            "The listener uses plain HTTP on all IPv4 interfaces at port 8765. Keep it off on untrusted networks. " +
+                "Authentication is always required, but the bearer key is not encrypted on the local network. " +
+                "Tailscale Funnel is not integrated; Android Funnel/TLS support and direct tailnet reachability are " +
+                "unverified. Do not expose this listener to the Internet until a supported secure path is available.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Carbon.White,
+        )
+        Text(
+            "Start only when needed. EdgeDeck shows a persistent notification and keeps the phone awake while serving, " +
+                "which uses battery. Stop the server when done. Load a model first; EdgeDeck will not load or switch models for API requests.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Carbon.LightGray,
+        )
+
+        OutlinedButton(onClick = { oneTimeKey = api.rotateApiKey() }) {
+            Text(if (hasApiKey) "Rotate API key" else "Generate API key")
+        }
+        oneTimeKey?.let { key ->
+            Text(
+                "Copy this key now. It is shown only once; EdgeDeck stores only a SHA-256 verifier and cannot reveal it again. " +
+                    "Rotating the key invalidates the old one immediately.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Carbon.White,
+            )
+            OutlinedTextField(value = key, onValueChange = {}, readOnly = true, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedButton(onClick = {
+                context.getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("EdgeDeck API key", key))
+                Toast.makeText(context, "API key copied", Toast.LENGTH_SHORT).show()
+            }) { Text("Copy key") }
+        }
+        if (hasApiKey) {
+            OutlinedButton(onClick = { showRevoke = true }) { Text("Revoke API key") }
+        }
+
+        OutlinedButton(
+            enabled = hasApiKey,
+            onClick = {
+                if (state is ApiServerState.Running || state is ApiServerState.Starting) {
+                    api.requestStop()
+                } else if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                    androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    api.requestStart()
+                }
+            },
+        ) {
+            Text(if (state is ApiServerState.Running || state is ApiServerState.Starting) "Stop server" else "Start server")
+        }
+        when (val current = state) {
+            ApiServerState.Stopped -> Text("Stopped", style = MaterialTheme.typography.bodySmall, color = Carbon.Gray)
+            ApiServerState.Starting -> Text("Starting…", style = MaterialTheme.typography.bodySmall, color = Carbon.LightGray)
+            is ApiServerState.Failed -> Text("Server error: ${current.message}", style = MaterialTheme.typography.bodySmall, color = Carbon.White)
+            is ApiServerState.Running -> {
+                Text("Running on port ${current.port}. Configure your client with one of these base URLs:", style = MaterialTheme.typography.bodySmall, color = Carbon.LightGray)
+                if (current.ipv4Addresses.isEmpty()) {
+                    Text("http://<phone-ip>:${current.port}/v1", style = MaterialTheme.typography.bodySmall, color = Carbon.White)
+                } else {
+                    current.ipv4Addresses.forEach { address ->
+                        Text("http://$address:${current.port}/v1", style = MaterialTheme.typography.bodySmall, color = Carbon.White)
+                    }
+                }
+                Text("Use Authorization: Bearer <API key>. The API exposes only the loaded model.", style = MaterialTheme.typography.bodySmall, color = Carbon.LightGray)
+            }
+        }
+        if (notificationDenied) {
+            Text("Notification permission was denied. Android may hide the foreground-service notification; manage the server here or from Android's active-app controls.", style = MaterialTheme.typography.bodySmall, color = Carbon.White)
+        }
+        if (showRevoke) {
+            AlertDialog(
+                onDismissRequest = { showRevoke = false },
+                title = { Text("Revoke the API key?") },
+                text = { Text("The server will stop and all clients using this key will lose access.") },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        api.revokeApiKey()
+                        oneTimeKey = null
+                        showRevoke = false
+                    }) { Text("Revoke") }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { showRevoke = false }) { Text("Cancel") }
+                },
+            )
+        }
+    }
+}
+
+@Composable
 private fun AboutSection() {
     SectionCard(title = "About") {
         androidx.compose.material3.OutlinedButton(onClick = { com.edgedeck.app.feature.intro.IntroState.visible = true }) {
@@ -392,11 +518,9 @@ private fun AboutSection() {
         InfoRow("LiteRT-LM", "0.20.0")
         InfoRow("LiteRT", "2.4.1")
         InfoRow("Google Tensor dispatch", "2.4.1")
-        InfoRow("Qualcomm dispatch", "2.4.1")
-        InfoRow("Qualcomm QNN runtime", "2.52.0")
         InfoRow("Tensor SDK", "v2.2")
         Text(
-            "Inference runs on this device; no telemetry or analytics. Network is used only when you browse or download models from Hugging Face or check for EdgeDeck updates on GitHub. Models, chats and measurements stay on this device.",
+            "Inference runs on this device; there is no telemetry or analytics. Network use includes Hugging Face browsing/downloads, GitHub release checks (on request or at launch if you opted in), and the optional API server while you start it. API clients send prompts to this phone and receive replies; those API requests are not saved in EdgeDeck chat history. A download you start can continue in the background. Crash reports stay on this device and are never uploaded automatically. App chats, models and measurements stay in local app storage.",
             style = MaterialTheme.typography.bodySmall,
             color = Carbon.LightGray,
         )

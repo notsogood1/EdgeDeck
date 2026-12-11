@@ -38,21 +38,10 @@ object SocNames {
     /** Lower-cases and strips everything that is not a letter or digit: "Tensor_G5" and "Tensor G5" -> "tensorg5". */
     fun normalize(name: String): String = name.lowercase().filter { it.isLetterOrDigit() }
 
-    /**
-     * True if both names are non-blank and name the same SoC: equal after [normalize], or equal
-     * normalized ids per [SocCatalog.normalizedId] ("Qualcomm_SM8850" == "sm8850").
-     */
+    /** True if both names are non-blank and identify the same SoC. */
     fun matches(a: String?, b: String?): Boolean = SocCatalog.matches(a, b)
 
-    /**
-     * Whether Android's SoC fields indicate a Google Tensor chip. Uses Build.SOC_MANUFACTURER
-     * ("Google") or a Build.SOC_MODEL that starts with "Tensor"; the raw values are always shown
-     * alongside this result.
-     */
+    /** True when Android's SoC fields identify a Google Tensor chip. */
     fun isGoogleTensor(socManufacturer: String, socModel: String): Boolean =
         normalize(socManufacturer) == "google" || normalize(socModel).startsWith("tensor")
-
-    /** Whether Android's SoC fields indicate a Qualcomm chip (SOC_MANUFACTURER "QTI"/"Qualcomm", case-insensitive). */
-    fun isQualcomm(socManufacturer: String, socModel: String): Boolean =
-        SocCatalog.vendorOf(socManufacturer, socModel) == SocVendor.QUALCOMM
 }

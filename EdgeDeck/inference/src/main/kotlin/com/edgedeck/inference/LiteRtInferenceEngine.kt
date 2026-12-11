@@ -16,7 +16,6 @@ import com.edgedeck.domain.InferenceEngine
 import com.edgedeck.domain.Metric
 import com.edgedeck.domain.MetricSource
 import com.edgedeck.domain.ModelEntry
-import com.edgedeck.domain.QualcommNpu
 import com.edgedeck.domain.SocCatalog
 import com.edgedeck.domain.SocVendor
 import com.edgedeck.domain.InferenceActivity
@@ -229,7 +228,6 @@ class LiteRtInferenceEngine(
         configureTpuHooks(model, backend, settings, vendor)
         val anyNpu = backend == BackendKind.NPU ||
             encoders.visionBackend == BackendKind.NPU || encoders.audioBackend == BackendKind.NPU
-        if (anyNpu && vendor == SocVendor.QUALCOMM) configureQualcommDsp()
         if (anyNpu) {
             // Only this SoC's dispatch library is visible to LiteRT (never both; see DispatchLibrarySelection).
             preparedDispatch = DispatchLibraryDir(context.filesDir, context.applicationInfo.nativeLibraryDir)
@@ -610,27 +608,6 @@ class LiteRtInferenceEngine(
     private fun currentSocVendor(): SocVendor? {
         val profile = deviceProfile ?: runCatching { deviceProbe.profile() }.getOrNull()?.also { deviceProfile = it }
         return profile?.let { SocCatalog.vendorOf(it.socManufacturer, it.socModel) }
-    }
-
-    /**
-     * Qualcomm NPU: LiteRT's Qualcomm dispatch loads the QNN HTP backend, which has the Hexagon DSP
-     * load the matching Skel library from ADSP_LIBRARY_PATH. Points it at the app's native library
-     * dir first, then the system DSP dirs. A failure is logged and the load continues on NPU as
-     * requested (no backend change); the runtime then reports its own error if the DSP side fails.
-     */
-    private fun configureQualcommDsp() {
-        val nativeDir = context.applicationInfo.nativeLibraryDir
-        if (nativeDir == null) {
-            Log.w(TAG, "nativeLibraryDir is null; ${RuntimeInfo.ADSP_LIBRARY_PATH_ENV} not set")
-            return
-        }
-        val value = QualcommNpu.adspLibraryPath(nativeDir)
-        try {
-            Os.setenv(RuntimeInfo.ADSP_LIBRARY_PATH_ENV, value, true)
-            Log.i(TAG, "${RuntimeInfo.ADSP_LIBRARY_PATH_ENV}=$value")
-        } catch (t: Throwable) {
-            Log.w(TAG, "Could not set ${RuntimeInfo.ADSP_LIBRARY_PATH_ENV}; continuing with the NPU load", t)
-        }
     }
 
     /** Reads and parses the dump files if present; records an observation only if a value parsed. */

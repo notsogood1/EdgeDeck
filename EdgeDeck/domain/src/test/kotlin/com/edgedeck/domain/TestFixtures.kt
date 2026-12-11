@@ -9,7 +9,6 @@ internal fun device(
     edgeTpu: Boolean? = true,
     openCl: Boolean? = true,
     runtime: String = "0.18.1",
-    npuRuntime: NpuRuntimeFacts? = null,
     manufacturer: String = "Google",
     model: String = "Pixel 10",
 ) = DeviceProfile(
@@ -17,36 +16,13 @@ internal fun device(
     socManufacturer = socManufacturer, socModel = socModel, sdkInt = 36,
     supportedAbis = abis, totalRamBytes = totalRam,
     npuDispatchLibraryPresent = dispatch, vendorEdgeTpuLibraryPresent = edgeTpu,
-    openClLibraryPresent = openCl, runtimeVersion = runtime, npuRuntime = npuRuntime,
+    openClLibraryPresent = openCl, runtimeVersion = runtime,
 )
 
-/** Qualcomm NPU runtime facts for an SM8850 (Hexagon V81) device; [missing] lists absent library names. */
-internal fun qualcommFacts(
-    dispatch: Boolean = true,
-    missing: List<String> = emptyList(),
-    hexagon: HexagonVersion? = HexagonVersion.V81,
-    fastRpc: Boolean? = true,
-) = NpuRuntimeFacts(
-    vendor = SocVendor.QUALCOMM,
-    dispatchLibrary = QualcommNpu.DISPATCH_LIBRARY,
-    dispatchLibraryPresent = dispatch,
-    requiredRuntimeLibraries = QualcommNpu.requiredRuntimeLibraries(hexagon),
-    missingRuntimeLibraries = missing,
-    vendorDriverLibrary = QualcommNpu.VENDOR_FASTRPC_PATH,
-    vendorDriverPresent = fastRpc,
-)
-
-/** All QNN libraries an SM8850 needs, i.e. a build without the optional QNN runtime. */
-internal val QNN_V81_LIBS = QualcommNpu.requiredRuntimeLibraries(HexagonVersion.V81)
-
-/** US Galaxy S26: Snapdragon 8 Elite Gen 5 for Galaxy (SM8850). Tensor dispatch is bundled in every build. */
-internal fun s26(
-    npuRuntime: NpuRuntimeFacts? = qualcommFacts(),
-    openCl: Boolean? = true,
-    socModel: String = "SM8850",
-) = device(
-    socManufacturer = "QTI", socModel = socModel, dispatch = true, edgeTpu = false, openCl = openCl,
-    npuRuntime = npuRuntime, manufacturer = "samsung", model = "Galaxy S26",
+/** A non-Tensor device profile for the current Pixel 10-only NPU support boundary. */
+internal fun unsupportedDevice(socModel: String = "Other_Soc", openCl: Boolean? = true) = device(
+    socManufacturer = "Other", socModel = socModel, dispatch = false, edgeTpu = false, openCl = openCl,
+    manufacturer = "Other", model = "Android device",
 )
 
 internal fun inspection(

@@ -55,7 +55,7 @@ class DefaultCompatibilityCheckerTest {
     }
 
     @Test fun npuOtherBrandIsIncompatible() {
-        val e = entry(inspection(backends = listOf(BackendKind.NPU), npuBrand = "QUALCOMM", soc = "Tensor_G5"))
+        val e = entry(inspection(backends = listOf(BackendKind.NPU), npuBrand = "OTHER_VENDOR", soc = "Tensor_G5"))
         assertEquals(Verdict.INCOMPATIBLE, checker.evaluate(e, device()).perBackend[BackendKind.NPU])
     }
 

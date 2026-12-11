@@ -1,5 +1,8 @@
 **EdgeDeck v0.3.0** adds Qualcomm Snapdragon support: one APK now runs on both the Pixel 10 (Tensor G5) and the US Galaxy S26 (Snapdragon 8 Elite Gen 5, SM8850), choosing the NPU path at runtime from the device's SoC. Same release key and package (`com.edgedeck.app`) — installs over v0.2.x in place.
 
+> [!NOTE]
+> **Historical release record:** Qualcomm/S26 runtime details and device-support claims in this note are not current. The current source targets Pixel 10 / Google Tensor G5 for NPU use.
+
 > [!IMPORTANT]
 > Not yet tested on a Galaxy S26, and NPU execution is still unverified on both phones. EdgeDeck ships no model.
 
@@ -18,7 +21,7 @@
 * None reported against v0.2.1.
 
 ## ⚠️ Known issues
-* Galaxy S26: SoC strings, `libcdsprpc.so` access, QNN loading from the app and NPU execution are unverified. See [install guide](https://github.com/notsogood1/EdgeDeck/blob/main/docs/PIXEL10_INSTALL.md#10-galaxy-s26-snapdragon) and [Known limitations](https://github.com/notsogood1/EdgeDeck/blob/main/docs/KNOWN_LIMITATIONS.md).
+* Galaxy S26: SoC strings, DSP-library access, QNN loading from the app and NPU execution were unverified at the time. See the [historical Known limitations](https://github.com/notsogood1/EdgeDeck/blob/main/docs/KNOWN_LIMITATIONS.md). The current install guide covers Pixel 10 only.
 * Qwen3.5 has no NPU path (hybrid Gated DeltaNet layers); it runs on the GPU only.
 
 ## 📦 Assets

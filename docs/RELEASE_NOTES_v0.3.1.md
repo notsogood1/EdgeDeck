@@ -1,5 +1,8 @@
 **EdgeDeck v0.3.1** updates the LiteRT runtime to 2.4.1 and both NPU dispatch runtimes (Google Tensor, Qualcomm) to 2.4.1. Same single APK for the Pixel 10 and the US Galaxy S26; installs over v0.3.0 in place.
 
+> [!NOTE]
+> **Historical release record:** Qualcomm/S26 runtime details and device-support claims in this note are not current. The current source targets Pixel 10 / Google Tensor G5 for NPU use.
+
 > [!IMPORTANT]
 > NPU execution is still unverified on both phones; nothing has been tested on a Galaxy S26. EdgeDeck ships no model.
 

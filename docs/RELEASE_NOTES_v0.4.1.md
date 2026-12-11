@@ -1,5 +1,8 @@
 **EdgeDeck v0.4.1** shows each model's KV-cache precision and real context limit, adds an activation-precision setting, and raises the context window to 128K where the model allows it. Installs over v0.4.0 in place.
 
+> [!NOTE]
+> **Historical release record:** Qualcomm/S26 runtime details and device-support claims in this note are not current. The current source targets Pixel 10 / Google Tensor G5 for NPU use.
+
 > [!IMPORTANT]
 > Not yet tested on a phone; NPU execution is still unverified on both devices. EdgeDeck ships no model.
 

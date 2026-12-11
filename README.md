@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <b>On-device LLM chat for the Pixel 10 (Tensor G5) and the US Galaxy S26 (Snapdragon 8 Elite Gen 5), built on Google AI Edge LiteRT-LM.</b>
+  <b>On-device LLM chat focused on the Pixel 10 (Google Tensor G5), built on Google AI Edge LiteRT-LM.</b>
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
   <a href="#getting-started">Get started</a> |
   <a href="#build-from-source">Build from source</a> |
   <a href="#documentation">Documentation</a> |
-  <a href="docs/RELEASE_NOTES_v0.2.0.md">Release notes</a> |
+  <a href="docs/RELEASE_NOTES_v0.5.5.md">Release notes</a> |
   <a href="#contributing">Contributing</a> |
   <a href="#license">License</a>
 </p>
@@ -36,15 +36,24 @@
 [all releases](https://github.com/notsogood1/EdgeDeck/releases)
 
 > [!IMPORTANT]
-> **Status:** EdgeDeck builds and passes its JVM unit tests, but it has **not yet been tested on a
-> physical Pixel 10**. CPU, GPU and Tensor G5 TPU/NPU execution are **unverified** on a device, and so
-> is the in-app TPU telemetry. EdgeDeck ships **no model**; see [Get a model](#get-a-model).
+> **Published v0.5.5 status:** the release APK was built successfully and its recorded JVM suite passed
+> (452 tests). It has **not yet been tested on a physical Pixel 10**; CPU, GPU and Tensor G5 TPU/NPU execution
+> and in-app TPU telemetry remain unverified on-device. EdgeDeck ships **no model**; see [Get a model](#get-a-model).
+>
+> **Current working-tree status:** the API-server and Tensor-only cleanup edits below are not included in v0.5.5;
+> this checkout has not been compiled or tested.
+>
+> **Working-tree note:** the current source removes the old Qualcomm/S26 NPU path and adds an experimental,
+> manually started OpenAI-compatible API server. These changes are not in the published v0.5.5 APK and have
+> not been built or device-tested. The API binds all IPv4 interfaces using plain HTTP; LAN/VPN reachability is
+> unverified, and Tailscale Funnel is not integrated.
 
 ## Overview
 
 EdgeDeck is a local-first Android chat app for LiteRT-LM (`.litertlm`) models. Inference runs entirely
 on the phone through **LiteRT-LM 0.20.0** on **LiteRT 2.4.1**, with the **Google Tensor dispatch
-runtime 2.4.1** (Google Tensor SDK v2.2) for the Tensor G5 TPU/NPU path.
+runtime 2.4.1** (Google Tensor SDK v2.2) for the Pixel 10 / Tensor G5 TPU/NPU path. The current source
+no longer bundles Qualcomm dispatch or QNN runtime code.
 
 It is written in Kotlin with Jetpack Compose, Material 3, Coroutines/Flow, DataStore and Koin, in a
 monochrome matte-carbon design: black, charcoal, grays and white only.
@@ -55,7 +64,7 @@ never silently replaced by another one.
 
 ### What's new in v0.5.5
 
-* **Security hardening** (fixes for GitHub's 4 open code-scanning alerts):
+* **Security hardening:**
   * imports can't fill the storage or exceed the file's reported size;
   * model files can't make the file reader allocate huge buffers;
   * Hugging Face and update-check responses are read with a size limit;
@@ -102,7 +111,7 @@ never silently replaced by another one.
   button the next time EdgeDeck opens. This covers uncaught exceptions, native crashes, ANRs, and low-memory kills
   while the app was in use. Also in Settings → About → Crash log.
 
-### v0.4.4
+### v0.4.4 (historical release)
 
 * **Fixes the Pixel 10 NPU load failure** ([#1](https://github.com/notsogood1/EdgeDeck/issues/1)): on-device
   diagnostics from v0.4.3 showed LiteRT loading `libLiteRtDispatch_Qualcomm.so` on the Tensor G5. Both dispatch
@@ -158,19 +167,16 @@ never silently replaced by another one.
 * **How-to guide:** a short intro on first launch (getting and loading a model, CPU/GPU/NPU, chat, images and
   audio, Live mode); reopen it from Settings → About.
 
-### v0.3.1
+### v0.3.1 (historical release)
 
 * **Runtime update:** LiteRT 2.4.1 with the Google Tensor and Qualcomm dispatch runtimes 2.4.1 (ABI-checked against
-  LiteRT-LM 0.20.0); About screen lists all runtime versions.
+  LiteRT-LM 0.20.0); About screen listed all runtime versions. The Qualcomm dispatch was removed from current source.
 
-### v0.3.0
+### v0.3.0 (historical release; Qualcomm/S26 path removed)
 
-* **Snapdragon support (Galaxy S26, SM8850):** one APK now carries both NPU paths and picks one at runtime from the
-  device's SoC — Google Tensor TPU/NPU on the Pixel 10, Qualcomm Hexagon NPU on Snapdragon (LiteRT Qualcomm
-  dispatch 2.4.0 + Qualcomm QNN runtime 2.52.0, bundled), plus Adreno GPU and CPU.
-* **SoC-aware compatibility:** Snapdragon SoC detection (incl. "for Galaxy" variants), Hexagon generation,
-  vendor-specific NPU checks, and Snapdragon file hints in the Hugging Face browser (e.g. `_sm8850`).
-* Test model for the S26 NPU: `litert-community/Gemma3-1B-IT` → `Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm`.
+* This version introduced a Snapdragon NPU implementation for the Galaxy S26. Its Qualcomm dispatch, QNN runtime,
+  Hexagon catalog and S26 product claims are **not present in the current source**; this history describes only the
+  older v0.3.0 release. The current NPU target is Pixel 10 (Google Tensor G5).
 
 ### v0.2.1
 
@@ -193,10 +199,12 @@ Full details: [Release notes v0.5.5](docs/RELEASE_NOTES_v0.5.5.md) · [v0.5.4](d
 
 ## Key features
 
-* **On-device chat with streaming and Stop:** token-by-token streaming over LiteRT-LM's message
-  callback; Stop cancels the native generation. Text chat only.
-* **Explicit backends, no fallback:** choose CPU, GPU (OpenCL) or TPU/NPU (Google Tensor) per load. A
-  failed initialization is shown as *Error* with the runtime message; nothing else is tried.
+* **On-device multimodal chat with streaming and Stop:** token-by-token streaming over LiteRT-LM's message
+  callback; send images and audio with models that expose those encoders, or use Live mode with voice and camera.
+  Stop cancels the native generation.
+* **Explicit main backend:** choose CPU, GPU (OpenCL) or TPU/NPU per load; EdgeDeck never silently switches the
+  model's main backend. An NPU load may retry with encoder settings changed while keeping the text decoder on NPU;
+  the UI reports those changes, and a fully failed load shows the runtime error.
 * **Backend ladder:** each backend reports the highest level it has evidence for:
   *Unavailable → Available → Supported → Initialized → Inference active → Telemetry confirmed*, plus
   *Error*. See [Architecture](docs/ARCHITECTURE.md#backend-ladder).
@@ -210,9 +218,12 @@ Full details: [Release notes v0.5.5](docs/RELEASE_NOTES_v0.5.5.md) · [v0.5.4](d
   remembered per model.
 * **Honest metrics:** every value carries its source (`RUNTIME`, `WALL_CLOCK`, `ANDROID_API`,
   `TENSOR_HOOK`). Performance history keeps the newest 500 records.
-* **User-initiated network only:** the `INTERNET` permission is used only when you browse or download
-  from Hugging Face or check for or download an update from GitHub. No telemetry, no analytics, no
-  background network traffic.
+* **Experimental OpenAI-compatible API:** current source adds a manually started local endpoint for the loaded model.
+  It uses bearer authentication over plain HTTP, is not in v0.5.5, and has no Tailscale Funnel integration; see
+  [API server](docs/API_SERVER.md).
+* **Limited network access:** Hugging Face is used for model browsing and downloads; GitHub is used for release
+  checks (on request, or at launch only if you opted in). A download you start can continue in the background.
+  There is no telemetry or analytics.
 
 ---
 
@@ -220,16 +231,16 @@ Full details: [Release notes v0.5.5](docs/RELEASE_NOTES_v0.5.5.md) · [v0.5.4](d
 
 Checked on **2026-11-29** against each project's current README, website or app docs, linked below. "Box" is taken to mean **Chatbox** (Chatbox AI): no well-known local AI app is called just "Box", and Chatbox is the closest widely used match. Desktop apps (Jan, Ollama, LM Studio) and Apple-only apps are included for context, though EdgeDeck is an Android phone app. "Not stated" means the source doesn't say: it doesn't mean the app lacks the feature, and features change often. EdgeDeck's own row lists what it is *built* to do; device testing is still limited (see [Known limitations](docs/KNOWN_LIMITATIONS.md)).
 
-| App | Runtime / model format | Accelerators named by the source | Image / audio input | Platforms | Licence / price | Remote APIs |
+| App | Runtime / model format | Accelerators named by the source | Image / audio input | Platforms | Licence / price | Remote inference APIs |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **EdgeDeck** | LiteRT-LM 0.20.0, `.litertlm` | CPU, GPU (OpenCL), NPU: Google Tensor G5 and Snapdragon SM8850 (NPU **not yet confirmed working on a phone**, [#1](https://github.com/notsogood1/EdgeDeck/issues/1)) | Images and audio for models that have the encoders, plus Live voice/camera mode | Android 12+ (arm64), APK from GitHub Releases | MPL-2.0, free | None |
+| **EdgeDeck** | LiteRT-LM 0.20.0, `.litertlm` | CPU, GPU (OpenCL), NPU target: Google Tensor G5 (NPU **not yet confirmed working on a phone**, [#1](https://github.com/notsogood1/EdgeDeck/issues/1)) | Images and audio for models that have the encoders, plus Live voice/camera mode | Android 12+ (arm64), APK from GitHub Releases | MPL-2.0, free | Experimental local-model API in current source; Funnel not integrated |
 | [Google AI Edge Gallery](https://github.com/google-ai-edge/gallery) (1.0.23) | LiteRT / LiteRT-LM, `.litertlm` | README: not stated. Its source maps NPU/TPU to LiteRT-LM's NPU backend; its model list offers GPU/CPU for Gemma 4 | Yes: "Ask Image", "Audio Scribe", speech recognition and TTS in chat | Android 12+, iOS 17+, macOS | Apache-2.0, free | Not stated |
-| [PocketPal AI](https://github.com/a-ghorbani/pocketpal-ai) (v1.24.0) | llama.cpp, GGUF | CPU, GPU (Metal; OpenCL on Adreno), NPU (Qualcomm Hexagon) | Voice input via Whisper, TTS voices; image input not stated | Android, iOS | MIT; optional one-time "PocketPal Plus" in store builds | Optional online features (web search, remote server) |
-| [MLC Chat](https://llm.mlc.ai/docs/deploy/android.html) (MLC LLM) | MLC LLM / TVM, MLC-compiled weights | GPU: OpenCL on Adreno and Mali | Not stated | Android demo APK (built 2024-09-26 for Snapdragon 8 Gen 2), iOS | Apache-2.0, free | Not stated |
+| [PocketPal AI](https://github.com/a-ghorbani/pocketpal-ai) (v1.24.0) | llama.cpp, GGUF | CPU, GPU and NPU (see linked project docs) | Voice input via Whisper, TTS voices; image input not stated | Android, iOS | MIT; optional one-time "PocketPal Plus" in store builds | Optional online features (web search, remote server) |
+| [MLC Chat](https://llm.mlc.ai/docs/deploy/android.html) (MLC LLM) | MLC LLM / TVM, MLC-compiled weights | GPU (details vary by device) | Not stated | Android demo APK (built 2024-09-26), iOS | Apache-2.0, free | Not stated |
 | [ChatterUI](https://github.com/Vali-98/ChatterUI) (v0.10.0) | llama.cpp (cui-llama.rn), GGUF | Not stated | Not stated; uses the device's TTS for output | Android (APK); iOS "currently unavailable" | AGPL-3.0, free | Yes (commercial and open-source APIs) |
-| [Layla](https://www.layla-network.ai) | GGUF (llama.cpp), LiteRT-LM, PTE (ExecuTorch) | NPU (QNN) mentioned for image generation; LLM accelerators not stated | Not stated; TTS with 100+ voices via mini-apps; on-device image generation | Android, iOS | Closed source; free limited APK, full app one-time purchase | Optional "Cloud" mode |
+| [Layla](https://www.layla-network.ai) | GGUF (llama.cpp), LiteRT-LM, PTE (ExecuTorch) | Accelerator details for LLMs not stated | Not stated; TTS with 100+ voices via mini-apps; on-device image generation | Android, iOS | Closed source; free limited APK, full app one-time purchase | Optional "Cloud" mode |
 | [SmolChat](https://github.com/shubham0204/SmolChat-Android) (v17) | llama.cpp, GGUF | Not stated (GPU via Vulkan listed as a to-do) | Not stated | Android (Google Play) | Apache-2.0, free | Not stated |
-| [MNN Chat](https://github.com/alibaba/MNN/blob/master/apps/Android/MnnLlmChat/README.md) (0.8.3) | Alibaba MNN | App README: not stated (the MNN engine supports CPU, OpenCL, Vulkan, QNN, Hexagon and others) | Yes: image-to-text, audio-to-text, text-to-image | Android (Google Play, APK), separate iOS app | Apache-2.0, free | Not stated |
+| [MNN Chat](https://github.com/alibaba/MNN/blob/master/apps/Android/MnnLlmChat/README.md) (0.8.3) | Alibaba MNN | App README: not stated | Yes: image-to-text, audio-to-text, text-to-image | Android (Google Play, APK), separate iOS app | Apache-2.0, free | Not stated |
 | [Maid](https://github.com/Mobile-Artificial-Intelligence/maid) (v3.0.0) | llama.cpp, GGUF | Not stated | Not stated; TTS via companion app Maise | Android (Google Play) | MIT, free | Yes (Anthropic, Mistral, Ollama, OpenAI and others) |
 | [Chatbox](https://github.com/chatboxai/chatbox) (Community Edition v1.24.4) | A client: talks to cloud providers and to local models through Ollama; no built-in on-device runtime stated | n/a (the server runs the model) | Image generation via DALL·E 3; image/voice input not stated | Windows, macOS, Linux, iOS, Android | GPL-3.0 (Community Edition), free | Yes (OpenAI, Claude, Gemini, Azure and others) |
 | [Jan](https://github.com/janhq/jan) (v0.8.8) | llama.cpp (bundled engine), models from Hugging Face | Build variants for CPU and CUDA; Metal on Apple Silicon | Not stated | Windows, macOS, Linux (no phone app stated) | Apache-2.0, free | Yes (OpenAI, Anthropic, Mistral, Groq and others); local OpenAI-compatible server |
@@ -242,12 +253,12 @@ Checked on **2026-11-29** against each project's current README, website or app 
 **Where EdgeDeck differs:**
 * **NPU builds for the Pixel's Tensor TPU:** it runs Google's `.litertlm` NPU files and reports each backend step it can prove (available → supported → initialized → inference active → telemetry confirmed) instead of a single "using NPU" label.
 * **No silent fallback:** if a backend fails, it doesn't quietly switch to another one.
-* **One APK for Tensor and Snapdragon NPUs.**
+* **Pixel 10 NPU target:** the current source bundles the Google Tensor dispatch only; Qualcomm/S26 runtime support was removed.
 
 **Where it's narrower:**
 * **Formats:** only `.litertlm` files, so no GGUF.
 * **Platforms:** Android only, arm64, no app store.
-* **Online options:** no remote APIs, agents or image generation.
+* **Online options:** no cloud inference, agents or image generation. The optional API server exposes the phone's loaded model over plain HTTP on all IPv4 interfaces; LAN/VPN reachability is unverified and Tailscale Funnel is not integrated.
 * **Device testing:** much less of it than the established apps.
 
 ## Getting started
@@ -263,20 +274,21 @@ Checked on **2026-11-29** against each project's current README, website or app 
 
 ### Installation
 
-1. Download the release APK from [GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases)
-   and check its SHA-256 against the [release notes](docs/RELEASE_NOTES_v0.2.0.md).
+1. Download the current release APK from [GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases)
+   and check its SHA-256 against the [current release notes](docs/RELEASE_NOTES_v0.5.5.md).
 2. Install it:
    ```bash
    adb install -r <release APK>     # package com.edgedeck.app
    ```
    Or open the APK on the phone and allow installs from that source.
-3. Later versions can be installed from the in-app update check (Settings).
+3. To update, **Settings → Check for updates** shows the version, notes and SHA-256, then opens the GitHub release
+   page. Download the APK there and install it with Android's installer; EdgeDeck does not download or install APKs.
 
 > [!NOTE]
-> **Coming from v0.1.0?** v0.1.0 was a debug build (`com.edgedeck.app.debug`, debug key). It cannot be
-> updated in place to the release-signed `com.edgedeck.app`. Install the v0.2.0 release APK once; the two
-> apps can coexist, and their data is separate, so models have to be imported again. From v0.2.0 onward,
-> updates install in place.
+> **Coming from v0.1.0?** That debug build (`com.edgedeck.app.debug`, debug key) is a separate app and cannot be
+> updated in place to the release-signed `com.edgedeck.app`. Install the current release APK; the debug and release
+> apps can coexist, but their data is separate, so models must be imported into the release app. Later release APKs
+> signed with the same key install over the release app in place.
 
 Step-by-step ADB install and TPU verification: [Pixel 10 install](docs/PIXEL10_INSTALL.md).
 
@@ -286,7 +298,7 @@ EdgeDeck ships no model. The recommended bundle is the official Gemma 4 E2B buil
 [`litert-community/gemma-4-E2B-it-litert-lm`](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm)
 (3,206,299,658 bytes, Apache-2.0 per its model card).
 
-**In the app (v0.2.0):** open the Hugging Face browser from the Library screen, search for `gemma-4-E2B-it-litert-lm`, pick
+**In the app:** open the Hugging Face browser from the Library screen, search for `gemma-4-E2B-it-litert-lm`, pick
 `gemma-4-E2B-it_Google_Tensor_G5.litertlm` and download. The download resumes after interruptions and is
 verified with SHA-256 before it is imported.
 
@@ -320,6 +332,9 @@ cd EdgeDeck/EdgeDeck
 # Release build (com.edgedeck.app)
 ./gradlew assembleRelease
 ```
+
+GitHub Actions runs the same debug/release assembly and JVM test suite on pull requests and pushes to `main`; the CI
+release build is unsigned because release signing material is never stored in the repository.
 
 Release signing is configured outside git. Point the Gradle property `edgedeck.signing.properties` (for
 example in `~/.gradle/gradle.properties`) at a properties file with `storeFile`, `storePassword`,
@@ -356,6 +371,7 @@ committed.
 | [Architecture](docs/ARCHITECTURE.md) | Modules, DI, data flows, backend ladder, persistence, network use |
 | [Model import](docs/MODEL_IMPORT.md) | File picker and Hugging Face paths, validation, compatibility, recovery |
 | [Inference](docs/INFERENCE.md) | LiteRT-LM usage, backends, Tensor NPU, telemetry, metric sources |
+| [API server](docs/API_SERVER.md) | Experimental OpenAI-compatible local API, manual controls and Funnel limitations |
 | [Pixel 10 install](docs/PIXEL10_INSTALL.md) | ADB install, model, logs, TPU verification steps |
 | [Versions](docs/VERSIONS.md) | Exact toolchain and library versions |
 | [Known limitations](docs/KNOWN_LIMITATIONS.md) | What is unverified, and what is by design |
@@ -385,10 +401,13 @@ committed.
 
 ## Privacy
 
-Inference is fully on-device. EdgeDeck connects to the network only when you start it: browsing or
-downloading from Hugging Face, or checking for or downloading an update from GitHub Releases. Update
-checks run only on request, or automatically if you opt in. There is no telemetry, analytics or crash
-reporting. Chats, settings and models stay in app-private storage (`android:allowBackup="false"`).
+Inference is fully on-device. Network access includes Hugging Face model browsing/downloads and GitHub
+release checks (on request or at launch only if you opt in), plus the optional API server while you manually start
+it. The API uses plain HTTP, requires a bearer key, and is not integrated with Tailscale Funnel; do not expose it
+to the Internet. A download you start can continue in the background through a foreground service. There is no
+telemetry, analytics or automatic crash-report upload. Crash
+reports are stored locally and leave the phone only if you choose to copy them out. Chats, settings and models stay
+in app-private storage (`android:allowBackup="false"`).
 
 ---
 
@@ -398,8 +417,8 @@ reporting. Chats, settings and models stay in app-private storage (`android:allo
   [GitHub Issues](https://github.com/notsogood1/EdgeDeck/issues).
 * **Device results are the most useful contribution right now.** If you have a Pixel 10, follow
   [Pixel 10 install](docs/PIXEL10_INSTALL.md) and attach the outputs it asks for.
-* **Pull requests:** keep the project rules: LiteRT-LM is the only inference path, nothing is faked,
-  there is no automatic backend fallback, and the UI stays monochrome.
+* **Pull requests:** keep the project rules: LiteRT-LM is the only inference path, nothing is faked, the main
+  backend is never silently changed, and the UI stays monochrome.
 
 ## License
 
@@ -407,8 +426,8 @@ EdgeDeck is licensed under the **Mozilla Public License 2.0**; see [LICENSE](LIC
 copyleft: modified versions of EdgeDeck's source files must stay under MPL-2.0, while EdgeDeck can be combined with
 code under other licenses.
 
-The APK also contains third-party components under their own licenses: LiteRT, LiteRT-LM, the Google Tensor and
-Qualcomm LiteRT dispatch runtimes and the Jetpack/Kotlin libraries (Apache-2.0), plus the Qualcomm QNN runtime
-(Qualcomm AI Hub Model License) and Google Play Core / Play services components (Google's SDK terms). See
-[Third-party notices](THIRD_PARTY_NOTICES.md). No model is bundled. The official Gemma 4 E2B bundle is Apache-2.0
+The current source uses LiteRT, LiteRT-LM, Google Tensor dispatch and Jetpack/Kotlin libraries (Apache-2.0),
+plus Google Play Core / Play services components (Google's SDK terms). The published v0.5.5 APK predates the
+Qualcomm/S26 removal and retains its historical third-party notices. See [Third-party notices](THIRD_PARTY_NOTICES.md).
+No model is bundled. The official Gemma 4 E2B bundle is Apache-2.0
 according to its model card.

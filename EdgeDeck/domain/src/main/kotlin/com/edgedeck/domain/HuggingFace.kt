@@ -172,11 +172,8 @@ object HfFilenameHints {
     private val npu = Regex("""(^|[^a-z])npu([^a-z]|$)""", RegexOption.IGNORE_CASE)
     private val gpu = Regex("""(^|[^a-z])gpu([^a-z]|$)""", RegexOption.IGNORE_CASE)
     private val web = Regex("""(^|[^a-z])web([^a-z]|$)""", RegexOption.IGNORE_CASE)
-    private val qualcomm = Regex("""(qualcomm|(^|[^a-z])(sm\d{4}|qcs\d{4})([^a-z0-9]|$))""", RegexOption.IGNORE_CASE)
-    private val mediatek = Regex("""(mediatek|(^|[^a-z])mt\d{4}([^a-z0-9]|$))""", RegexOption.IGNORE_CASE)
-    private val intel = Regex("""(^|[^a-z])intel([^a-z]|$)""", RegexOption.IGNORE_CASE)
 
-    /** Labels in a stable order: Tensor_Gx, NPU, GPU, Web, Qualcomm, MediaTek, Intel. */
+    /** Labels in a stable order: Tensor_Gx, NPU, GPU, Web. */
     fun hintsFor(fileName: String): List<String> {
         val name = fileName.substringAfterLast('/').removeSuffix(".litertlm")
         return buildList {
@@ -184,9 +181,6 @@ object HfFilenameHints {
             if (npu.containsMatchIn(name)) add("NPU")
             if (gpu.containsMatchIn(name)) add("GPU")
             if (web.containsMatchIn(name)) add("Web")
-            if (qualcomm.containsMatchIn(name)) add("Qualcomm")
-            if (mediatek.containsMatchIn(name)) add("MediaTek")
-            if (intel.containsMatchIn(name)) add("Intel")
         }
     }
 }

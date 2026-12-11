@@ -57,6 +57,7 @@ class BackgroundWorkTest {
         assertNull(IdleUnloadRule.delayMs(false, workActive = true, modelLoaded = true, unloadAfterMinutes = 10))
         assertNull(IdleUnloadRule.delayMs(false, false, modelLoaded = false, unloadAfterMinutes = 10))
         assertNull(IdleUnloadRule.delayMs(false, false, true, unloadAfterMinutes = null))
+        assertNull(IdleUnloadRule.delayMs(false, false, true, 10, apiServerActive = true))
         assertEquals(600_000L, IdleUnloadRule.delayMs(false, false, true, 10))
     }
 

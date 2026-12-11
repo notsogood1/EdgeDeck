@@ -11,10 +11,10 @@ class DeviceSocRowsTest {
         vendorEdgeTpuLibraryPresent = null, openClLibraryPresent = null, runtimeVersion = "0.20.0",
     )
 
-    @Test fun galaxyS26() {
+    @Test fun nonTensorDeviceShowsPixelTargetInsteadOfClaimingNpuSupport() {
         assertEquals(
-            listOf("SoC name" to "Snapdragon 8 Elite Gen 5", "NPU" to "Hexagon V81"),
-            deviceSocRows(profile("QTI", "SM8850")),
+            listOf("SoC name" to "Unknown (Other_Soc is not in EdgeDeck's SoC catalog)", "EdgeDeck target" to "Pixel 10 (Google Tensor G5) only"),
+            deviceSocRows(profile("Other", "Other_Soc")),
         )
     }
 
@@ -22,10 +22,10 @@ class DeviceSocRowsTest {
         assertEquals(listOf("SoC name" to "Google Tensor G5"), deviceSocRows(profile("Google", "Tensor G5")))
     }
 
-    @Test fun uncataloguedQualcomm() {
+    @Test fun uncataloguedDeviceStillShowsSupportedTarget() {
         assertEquals(
-            listOf("SoC name" to "Unknown (SM9999 is not in EdgeDeck's SoC catalog)", "NPU" to "Hexagon generation unknown"),
-            deviceSocRows(profile("QTI", "SM9999")),
+            listOf("SoC name" to "Unknown (Other_Soc is not in EdgeDeck's SoC catalog)", "EdgeDeck target" to "Pixel 10 (Google Tensor G5) only"),
+            deviceSocRows(profile("Other", "Other_Soc")),
         )
     }
 }

@@ -11,7 +11,7 @@ object IntroContent {
             points = listOf(
                 "Models run on this device's CPU, GPU or NPU — your chats, photos and recordings stay here.",
                 "EdgeDeck ships no model: you add one first (next page).",
-                "No telemetry. The network is used only when you browse or download models, or check for updates.",
+                "No telemetry. Network use includes Hugging Face browsing/downloads and GitHub release checks (on request or at launch if you opted in). An optional OpenAI-compatible API server accepts incoming text prompts only while you turn it on; Funnel is not integrated. Downloads you start can continue in the background.",
             ),
         ),
         IntroPage(
@@ -20,8 +20,8 @@ object IntroContent {
             points = listOf(
                 "Hugging Face tab: search, open a model and download a .litertlm file. Downloads resume and are checked against the published SHA-256 before import.",
                 "On device tab: Import a .litertlm file you already have.",
-                "File names hint at the target: “Tensor_G5” is compiled for the Pixel 10 NPU, “sm8850” for the Galaxy S26 NPU; files without a chip name are for CPU/GPU.",
-                "Each model card shows what the file supports (vision, audio) and whether it can run on this phone's CPU, GPU and NPU.",
+                "EdgeDeck's bundled NPU target is Pixel 10 (Google Tensor G5). A matching file name is only a hint; model metadata is checked when the file is imported.",
+                "Each model card shows what the file supports (vision, audio) and whether it can run on this phone's CPU, GPU and supported NPU target.",
             ),
         ),
         IntroPage(
@@ -29,8 +29,8 @@ object IntroContent {
             lead = "Tap Load… on a model and choose where it runs.",
             points = listOf(
                 "CPU — works with any compatible model; slowest.",
-                "GPU — usually faster (OpenCL on Tensor and Adreno GPUs).",
-                "NPU — Tensor TPU on Pixel 10, Hexagon NPU on Snapdragon. Only works with a model compiled for this exact chip.",
+                "GPU — uses OpenCL when it is available on the device.",
+                "NPU — Google Tensor G5 TPU on Pixel 10 only. The NPU model must be compiled for this exact chip.",
                 "If a backend fails you'll see Error with the real message. EdgeDeck never switches backends behind your back — pick another one yourself.",
                 "Home shows each backend's status: Available → Supported → Initialized → Inference active → Telemetry confirmed.",
             ),

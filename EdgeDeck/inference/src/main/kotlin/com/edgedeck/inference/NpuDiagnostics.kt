@@ -94,11 +94,10 @@ internal object NpuDiagnostics {
 
     /** Vendor libraries of the Google Tensor TPU stack; the last two are declared by Google's AI Edge Gallery. */
     val TENSOR_VENDOR_LIBS = listOf("edgetpu_litert", "edgetpu_util", "edgetpu_tachyon.google", "edgetpu_client.google")
-    val QUALCOMM_VENDOR_LIBS = listOf("cdsprpc")
 
     private val LOG_KEYS = listOf(
-        "litert", "tflite", "edgetpu", "dispatch", "npu", "tachyon", "southbound", "darwinn", "qnn", "hexagon",
-        "compiled_model", "tensorbuffer", "tensor buffer", "ahwb", "dmabuf", "dma-buf", "fastrpc", "linker", "dlopen",
+        "litert", "tflite", "edgetpu", "dispatch", "npu", "tachyon", "southbound", "darwinn",
+        "compiled_model", "tensorbuffer", "tensor buffer", "ahwb", "dmabuf", "dma-buf", "linker", "dlopen",
         "edgedeck",
     )
 
@@ -115,9 +114,13 @@ internal object NpuDiagnostics {
         append("Dispatch library dir given to LiteRT: ").append(dispatch?.dir ?: "not prepared").append('\n')
         dispatch?.let { append("  contains: ").append(it.files.joinToString()).append('\n') }
         append("Dispatch library loaded (LiteRT log): ").append(loadedDispatch(marker) ?: "no \"Loading shared library\" line found").append('\n')
-        val libs = if (vendor == SocVendor.QUALCOMM) QUALCOMM_VENDOR_LIBS else TENSOR_VENDOR_LIBS
-        append("Vendor libraries (file / loadable by this app):\n")
-        for (name in libs) append("  lib").append(name).append(".so: ").append(probe(name)).append('\n')
+        if (vendor != SocVendor.GOOGLE_TENSOR) {
+            append("NPU runtime: not bundled for ").append(vendor?.label ?: "unknown SoC")
+                .append("; current EdgeDeck target is Pixel 10 (Google Tensor G5).\n")
+        } else {
+            append("Tensor vendor libraries (file / loadable by this app):\n")
+            for (name in TENSOR_VENDOR_LIBS) append("  lib").append(name).append(".so: ").append(probe(name)).append('\n')
+        }
         append("Native log for this load (this process, filtered):\n")
         append(logSince(marker).ifEmpty { "  (no matching lines; the runtime may log nothing at the current severity)" })
     }

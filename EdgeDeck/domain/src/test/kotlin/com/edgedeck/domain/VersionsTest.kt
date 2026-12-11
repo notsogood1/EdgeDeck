@@ -36,6 +36,6 @@ class VersionsTest {
     @Test fun tensorDetection() {
         assertTrue(SocNames.isGoogleTensor("Google", "Tensor G5"))
         assertTrue(SocNames.isGoogleTensor("", "Tensor_G5"))
-        assertFalse(SocNames.isGoogleTensor("QTI", "SM8650"))
+        assertFalse(SocNames.isGoogleTensor("Other", "Other_Soc"))
     }
 }

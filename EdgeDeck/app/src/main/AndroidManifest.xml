@@ -2,9 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Local-first: inference is fully on-device; no telemetry. INTERNET is used ONLY for
-         user-initiated actions: browsing/downloading models from Hugging Face and checking GitHub
-         Releases for a newer EdgeDeck version. EdgeDeck never downloads or installs APKs (v0.2.1+). -->
+    <!-- Local inference: no telemetry or analytics. INTERNET is used for Hugging Face browsing/downloads,
+         GitHub release checks, and the optional user-started OpenAI-compatible API server. That server
+         accepts incoming prompts only while its foreground service is running. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Multimodal chat and live mode (v0.4.0): requested at runtime only when the user taps camera / mic. -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -48,6 +48,15 @@
 
 
         <service
+            android:name=".server.OpenAiApiService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started OpenAI-compatible local model API; accepts remote prompts only while explicitly enabled" />
+        </service>
+
+        <service
             android:name="com.edgedeck.app.work.WorkService"
             android:exported="false"
             android:foregroundServiceType="dataSync|specialUse">
@@ -77,7 +86,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Components merged from transitive dependencies of LiteRT 2.4.0 that EdgeDeck never uses
+        <!-- Components merged from transitive dependencies of LiteRT 2.4.1 that EdgeDeck never uses
              (no LiteRT/LiteRT-LM class references them). Removed to keep the app's surface minimal. -->
 
         <!-- Google Play Core asset delivery (com.google.android.play:asset-delivery / core-common) -->

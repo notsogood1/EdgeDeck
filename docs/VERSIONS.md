@@ -2,8 +2,7 @@
 
 [← Back to README](../README.md)
 
-Exact versions of EdgeDeck v0.5.5, its toolchain and its libraries. "Latest" claims were checked against Maven
-metadata on 2026-11-27 (stable releases only). Library versions are pinned in `EdgeDeck/gradle/libs.versions.toml`.
+Exact versions pinned by the current source tree. The published v0.5.5 APK is a historical artifact: the current source removes its old Qualcomm NPU dependencies and has not yet been rebuilt or released. Library versions are pinned in `EdgeDeck/gradle/libs.versions.toml`; this inventory makes no claim that any version is still the latest.
 
 ---
 
@@ -25,8 +24,8 @@ metadata on 2026-11-27 (stable releases only). Library versions are pinned in `E
 
 | Component | Version | Notes |
 | :--- | :--- | :--- |
-| Android Gradle Plugin | **9.5.3** | Latest stable (9.6.0 is alpha) |
-| Kotlin (Compose + serialization plugins) | **2.4.21** | Latest stable; AGP 9 built-in Kotlin |
+| Android Gradle Plugin | **9.5.3** | Pinned by the current source |
+| Kotlin (Compose + serialization plugins) | **2.4.21** | Pinned by the current source; AGP 9 built-in Kotlin |
 | Gradle | **9.9.3** | Wrapper, sha256 `4f2135b7…2b1e4b` verified |
 | JDK used by Gradle | OpenJDK 21.0.13 (arm64) | JDK 25 on the build host is JRE-only |
 | JVM bytecode target | 17 | |
@@ -45,8 +44,6 @@ Compose 1.13 requires compileSdk ≥ 37.1; the LiteRT NPU path requires API 31+.
 | `com.google.ai.edge.litertlm:litertlm-android` | **0.20.0** (tag v0.20.0, `95df4c2a932b4917ace66fcfef6c154e8d2a6699`) |
 | `com.google.ai.edge.litert:litert` / `litert-gpu` | **2.4.1** (litertlm 0.20.0's POM declares 2.4.0; 2.4.1 exports all 50 LiteRt symbols its JNI imports, none removed; LiteRT tag v2.4.0 `14b37ee5489894161548390f448c4a68c94f4ce5`) |
 | `com.google.ai.edge.litert:litert-npu-runtime-google-tensor` | **2.4.1** (`libLiteRtDispatch_GoogleTensor.so`, exports `LiteRtDispatchQueryInterface`; byte-identical to 2.4.0. LiteRT 2.4.0 and 2.4.1 also export an identical `kLiteRtRuntimeBuiltin` table, 183 entries) |
-| `com.google.ai.edge.litert:litert-npu-runtime-qualcomm` | **2.4.1** (`libLiteRtDispatch_Qualcomm.so`, exports `LiteRtDispatchQueryInterface`; Apache-2.0) |
-| `com.qualcomm.qti:qnn-runtime` | **2.52.0** = QAIRT 2.52.0.261104, the version LiteRT v2.4.0 pins; still the latest on Maven Central (`third_party/qairt/workspace.bzl`); HTP backend + Hexagon V73/V75/V79/V81 Stub/Skel bundled; Qualcomm AI Hub Model License (redistributed only as part of the app; opt out with `-Pedgedeck.bundleQnn=false`) |
 | Google Tensor SDK (compatibility reference) | v2.2 (Nov 24, 2026): Tensor G5 stable LiteRT 2.3.0, nightly 2.4.0.dev20261112 |
 
 ---

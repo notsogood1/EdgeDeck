@@ -90,41 +90,9 @@ data class DeviceProfile(
     val vendorEdgeTpuLibraryPresent: Boolean?, // null = could not determine
     val openClLibraryPresent: Boolean?,
     val runtimeVersion: String,    // LiteRT-LM version bundled in the APK
-    /**
-     * Vendor-neutral NPU runtime facts read by the device probe (dispatch library, vendor runtime
-     * libraries such as Qualcomm QNN, vendor driver). Null = not read (older callers/tests).
-     * The Google Tensor checks keep using [npuDispatchLibraryPresent] / [vendorEdgeTpuLibraryPresent].
-     */
-    val npuRuntime: NpuRuntimeFacts? = null,
 ) {
-    /** SoC vendor, normalized id, marketing name and Hexagon generation from the Build.SOC_* fields. */
+    /** SoC vendor, normalized id and display name from the Android SOC fields. */
     val soc: SocInfo get() = SocCatalog.identify(socManufacturer, socModel)
-}
-
-/**
- * Files the NPU path needs for the device's SoC vendor, as found by the device probe.
- *
- * @property dispatchLibrary LiteRT dispatch library name expected in the app's native library dir
- *   (libLiteRtDispatch_GoogleTensor.so / libLiteRtDispatch_Qualcomm.so).
- * @property requiredRuntimeLibraries vendor runtime libraries the dispatch library loads from the
- *   native library dir (Qualcomm: QNN HTP, QNN System and the Hexagon Stub/Skel); empty when none.
- * @property missingRuntimeLibraries the subset of [requiredRuntimeLibraries] not found.
- * @property vendorDriverLibrary vendor-partition library the NPU path uses (Qualcomm FastRPC
- *   /vendor/lib64/libcdsprpc.so, Tensor libedgetpu_litert.so); null when none is checked.
- * @property vendorDriverPresent null = could not be checked (e.g. SecurityException).
- */
-data class NpuRuntimeFacts(
-    val vendor: SocVendor,
-    val dispatchLibrary: String,
-    val dispatchLibraryPresent: Boolean,
-    val requiredRuntimeLibraries: List<String> = emptyList(),
-    val missingRuntimeLibraries: List<String> = emptyList(),
-    val vendorDriverLibrary: String? = null,
-    val vendorDriverPresent: Boolean? = null,
-) {
-    /** True only when vendor runtime libraries are required and all of them were found. */
-    val runtimeLibrariesPresent: Boolean
-        get() = requiredRuntimeLibraries.isNotEmpty() && missingRuntimeLibraries.isEmpty()
 }
 
 enum class Verdict { COMPATIBLE, COMPATIBLE_WITH_WARNINGS, INCOMPATIBLE, UNKNOWN }

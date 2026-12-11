@@ -1,5 +1,8 @@
 **EdgeDeck v0.4.2** fixes NPU engine creation that v0.4.1 broke on the Pixel 10: on the NPU, the context window and activation precision are no longer passed, so the model's built-in values are used. Installs over v0.4.1 in place.
 
+> [!NOTE]
+> **Historical release record:** Qualcomm/S26 runtime details and device-support claims in this note are not current. The current source targets Pixel 10 / Google Tensor G5 for NPU use.
+
 > [!IMPORTANT]
 > The fix is based on the runtime error and the LiteRT-LM 0.20.0 source; v0.4.2 has not yet been retested on a phone. EdgeDeck ships no model.
 

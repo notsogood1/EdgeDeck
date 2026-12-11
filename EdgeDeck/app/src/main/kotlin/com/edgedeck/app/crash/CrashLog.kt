@@ -5,7 +5,9 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.text.SimpleDateFormat
@@ -62,6 +64,32 @@ object CrashRules {
         return out.filter { it.isNotBlank() }.distinct()
     }
 }
+
+/** Read at most [maxBytes], probing one extra byte to report whether the input was truncated. */
+internal data class BoundedTrace(val bytes: ByteArray, val truncated: Boolean)
+
+internal fun readBoundedTrace(input: InputStream, maxBytes: Int): BoundedTrace {
+    require(maxBytes >= 0) { "maxBytes must not be negative" }
+    val output = ByteArrayOutputStream(minOf(maxBytes, 8 * 1024))
+    val buffer = ByteArray(8 * 1024)
+    while (output.size() < maxBytes) {
+        val count = input.read(buffer, 0, minOf(buffer.size, maxBytes - output.size()))
+        when {
+            count < 0 -> break
+            count == 0 -> {
+                val next = input.read()
+                if (next < 0) break
+                output.write(next)
+            }
+            else -> output.write(buffer, 0, count)
+        }
+    }
+    val bytes = output.toByteArray()
+    val truncated = bytes.size == maxBytes && input.read() >= 0
+    return BoundedTrace(bytes, truncated)
+}
+
+private const val MAX_EXIT_TRACE_BYTES = 1024 * 1024
 
 /**
  * Saves crash reports to `filesDir/crash_reports/` and shows them on the next start:
@@ -122,19 +150,22 @@ class CrashLog(private val context: Context) {
         appendLine("Importance at exit: ${e.importance}")
         appendLine("Memory at exit: PSS ${e.pss / 1024} MB, RSS ${e.rss / 1024} MB")
         appendLine("Process: ${e.processName} (pid ${e.pid})")
-        val trace = try { e.traceInputStream?.use { it.readBytes() } } catch (_: Throwable) { null }
+        val trace = try {
+            e.traceInputStream?.use { readBoundedTrace(it, MAX_EXIT_TRACE_BYTES) }
+        } catch (_: Throwable) { null }
         if (trace != null) {
             appendLine()
+            if (trace.truncated) appendLine("Trace truncated after $MAX_EXIT_TRACE_BYTES bytes.")
             when (e.reason) {
                 ApplicationExitInfo.REASON_ANR -> {
                     appendLine("ANR trace (first 400 lines):")
-                    append(String(trace).lineSequence().take(400).joinToString("\n"))
+                    append(trace.bytes.decodeToString().lineSequence().take(400).joinToString("\n"))
                 }
                 ApplicationExitInfo.REASON_CRASH_NATIVE -> {
                     appendLine("Native tombstone (readable strings: signal, abort message, backtrace symbols):")
-                    append(CrashRules.printableStrings(trace).joinToString("\n"))
+                    append(CrashRules.printableStrings(trace.bytes).joinToString("\n"))
                 }
-                else -> append("Trace: ${trace.size} bytes")
+                else -> append("Trace: ${trace.bytes.size} bytes${if (trace.truncated) " (truncated)" else ""}")
             }
         }
     }

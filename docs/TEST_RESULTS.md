@@ -2,8 +2,7 @@
 
 [← Back to README](../README.md)
 
-Build and unit test results for EdgeDeck v0.5.5 on the Raspberry Pi 4 build host, plus what was not run.
-All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, no device.
+**Historical report:** these results describe the published EdgeDeck v0.5.5 source/APK on the Raspberry Pi 4 build host. They do not cover the current working tree, which adds an experimental API-server draft and removes the old Qualcomm NPU dependencies; those edits have not been compiled or tested. The recorded tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, no device.
 
 ---
 
@@ -26,7 +25,7 @@ All tests are JVM unit tests (JUnit4, kotlinx-coroutines-test); no Robolectric, 
 | SDK levels | minSdk 31, targetSdk 37, compileSdk 37.2 |
 | ABI | `arm64-v8a` only |
 | Signing | Release key, APK Signature Scheme v2 + v3 |
-| Native libs | `libLiteRt.so` (LiteRT 2.4.0), `liblitertlm_jni.so` (LiteRT-LM 0.20.0), `liblitert_jni.so`, `libLiteRtClGlAccelerator.so` (GPU), `libLiteRtDispatch_GoogleTensor.so` + `libLiteRtCompilerPlugin_google_tensor.so` (Tensor 2.4.0) |
+| Native libs | `libLiteRt.so` (LiteRT 2.4.1), `liblitertlm_jni.so` (LiteRT-LM 0.20.0), `liblitert_jni.so`, `libLiteRtClGlAccelerator.so` (GPU), Google Tensor dispatch/compiler plugin 2.4.1, Qualcomm dispatch 2.4.1, QNN runtime 2.52.0 (bundled by default) |
 | Permissions | `INTERNET` (user-initiated Hugging Face / GitHub actions), `CAMERA` and `RECORD_AUDIO` (runtime, for images/audio/Live), plus AndroidX's signature-level `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` |
 | Optional native libs | `libOpenCL.so`, `libedgetpu_util.so`, `libedgetpu_litert.so` (+ vendor entries merged from LiteRT) |
 

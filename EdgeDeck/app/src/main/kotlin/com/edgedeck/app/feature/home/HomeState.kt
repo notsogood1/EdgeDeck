@@ -8,6 +8,7 @@ import com.edgedeck.domain.DeviceProfile
 import com.edgedeck.domain.EngineState
 import com.edgedeck.domain.ModelEntry
 import com.edgedeck.domain.PerformanceRecord
+import com.edgedeck.domain.SocCatalog
 import com.edgedeck.domain.SocVendor
 import com.edgedeck.domain.Verdict
 
@@ -141,14 +142,13 @@ private fun computeVerdict(
     )
 }
 
-/**
- * Extra device-card rows from the SoC catalog: marketing name (or "Unknown" with the raw id when the
- * SoC is not catalogued) and, on Qualcomm, the Hexagon NPU generation ("Unknown" if not catalogued).
- */
+/** Extra device-card rows from the SoC catalog and the currently supported Pixel 10 target. */
 fun deviceSocRows(profile: DeviceProfile): List<Pair<String, String>> {
     val soc = profile.soc
     return buildList {
         add("SoC name" to (soc.marketingName ?: "Unknown (${soc.id.ifBlank { "SOC_MODEL not reported" }} is not in EdgeDeck's SoC catalog)"))
-        if (soc.vendor == SocVendor.QUALCOMM) add("NPU" to (soc.hexagon?.label ?: "Hexagon generation unknown"))
+        if (soc.vendor != SocVendor.GOOGLE_TENSOR || !SocCatalog.matches("Tensor_G5", soc.id)) {
+            add("EdgeDeck target" to "Pixel 10 (Google Tensor G5) only")
+        }
     }
 }
