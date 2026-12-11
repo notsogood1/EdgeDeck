@@ -8,12 +8,13 @@ no-fallback rule, the backend ladder, Tensor TPU telemetry hooks and metric sour
 | Component | Artifact | Version |
 | :--- | :--- | :--- |
 | LiteRT-LM | `com.google.ai.edge.litertlm:litertlm-android` | **0.20.0** |
-| LiteRT | `com.google.ai.edge.litert:litert`, `litert-gpu` | **2.4.0** |
-| Google Tensor dispatch | `com.google.ai.edge.litert:litert-npu-runtime-google-tensor` | **2.4.0** |
+| LiteRT | `com.google.ai.edge.litert:litert`, `litert-gpu` | **2.4.1** (explicit pin overrides the 2.4.0 version declared by LiteRT-LM 0.20.0) |
+| Google Tensor dispatch | `com.google.ai.edge.litert:litert-npu-runtime-google-tensor` | **2.4.1** |
 | Google Tensor SDK (NPU path reference) | — | v2.2 |
 
-There is no other inference path: no cloud, no fallback engine, no sample output. (v0.2.0's network use is limited
-to user-initiated Hugging Face and GitHub actions and never touches inference.)
+There is no cloud or alternate inference engine. The experimental OpenAI-compatible API is only another local
+interface to the same loaded LiteRT-LM engine; it does not move inference off-device. API server details and its
+unresolved Android/Funnel status are in [API server](API_SERVER.md).
 
 > [!IMPORTANT]
 > **App telemetry: unverified until the Pixel 10 test.** None of the telemetry described here
@@ -21,7 +22,7 @@ to user-initiated Hugging Face and GitHub actions and never touches inference.)
 
 Every LiteRT-LM call below was checked with `javap` (signatures, Kotlin metadata and bytecode) against the classes
 in the 0.20.0 AAR. The 0.18.1 → 0.20.0 change is backward compatible for every call EdgeDeck makes. Nothing was run
-on a device.
+on a device, and the current working-tree changes have not been compiled.
 
 ---
 
@@ -79,10 +80,12 @@ Pure logic that is unit-tested without the native library:
 6. Any exception produces `EngineState.Failed(modelId, backend, "<ExceptionClass>: <message> (cause: …)")`.
 
 ### Backend selection and the no-fallback rule
-The engine is initialized with **exactly** the backend the caller asks for. When that fails, the
-result is `EngineState.Failed`. **No other backend is ever tried automatically**: not NPU→GPU, not
-GPU→CPU. To switch, the user has to pick another backend explicitly. In v0.2.0 the backend remembered for a model (used by the Chat quick model switcher) is still an explicit choice: it is the only backend tried for that load. Status reporting follows the
-same rule, so a backend is never shown as "initialized" unless `initialize()` returned for it.
+The engine keeps the **main decoder** on exactly the backend the caller asks for. EdgeDeck never automatically
+switches NPU→GPU, GPU→CPU or otherwise changes that main backend; the user must choose another one. For an NPU load,
+diagnostics may retry with vision/audio encoders moved to their defaults or disabled, but the decoder stays on NPU
+and the UI reports the attempts and any changed capabilities. If no NPU plan initializes, the result is
+`EngineState.Failed`. A model's remembered backend is an explicit choice for that load. Status reporting follows the
+same rule: a backend is never shown as "initialized" unless `initialize()` returned for it.
 
 ### `generate(conversation)`
 - `ChatHistoryMapper` splits the conversation into two parts:
@@ -265,18 +268,20 @@ first loaded. A fresh process start may therefore be needed after the setting is
 - **Backend:** `Backend.NPU(nativeLibraryDir = applicationInfo.nativeLibraryDir)`. LiteRT loads
   `libLiteRtDispatch_GoogleTensor.so` from there.
 
-### Why LiteRT 2.4.0 with dispatch 2.4.0 (and the earlier 2.3.2 pin)
+### Why LiteRT 2.4.1 with dispatch 2.4.1 (and the earlier 2.3.2 pin)
 - **The ABI change.** LiteRT commit `f59b79337`, "Migrate the LiteRT Dispatch C ABI to versioned
   interface tables", first ships in LiteRT **v2.4.0**.
-- **Binary evidence:**
-  - `libLiteRt.so` 2.4.0 requires the dispatch library to export `LiteRtDispatchQueryInterface`, and
-    rejects legacy dispatch libraries.
+- **Binary/ABI evidence:**
+  - LiteRT 2.4.0 introduced the versioned dispatch ABI: it requires the dispatch library to export
+    `LiteRtDispatchQueryInterface` and rejects legacy dispatch libraries.
   - Dispatch 2.3.x exports only `LiteRtDispatchGetApi`.
-  - Dispatch 2.4.0 exports `LiteRtDispatchQueryInterface`.
+  - Both 2.4.0 and the pinned 2.4.1 Google Tensor dispatch expose `LiteRtDispatchQueryInterface`.
 - **History.** litertlm 0.18.1 pinned LiteRT `ca21dc99`, which uses the 2.3.x dispatch headers. So an
   earlier build paired 0.18.1 with dispatch 2.3.2.
-- **Current pairing.** With litertlm 0.20.0, LiteRT, litert-gpu and the Tensor dispatch are all on
-  2.4.0, so runtime and dispatch speak the same versioned ABI.
+- **Current pairing.** The version catalog pins LiteRT, `litert-gpu` and Google Tensor dispatch to **2.4.1**.
+  LiteRT-LM 0.20.0 declares LiteRT 2.4.0 in its POM, but the app's direct 2.4.1 dependencies select that version.
+  The 2.4.1 runtime retains the symbols LiteRT-LM 0.20.0 imports; see [Versions](VERSIONS.md) and the historical
+  [release notes v0.3.1](RELEASE_NOTES_v0.3.1.md).
 
 ### Official Tensor G5 bundle (header peek, no device)
 
@@ -300,8 +305,8 @@ EdgeDeck uses the bundle as-is and leaves the ExperimentalFlags NPU overrides nu
 - **No on-device testing was done.** None of these has been run on a Pixel 10 (or any device): NPU,
   GPU or CPU initialization, the actual `Build.SOC_MODEL` string, whether the vendor libraries can be
   seen from the app process, or the `BenchmarkInfo` values.
-- The 0.20.0 + LiteRT 2.4.0 + dispatch 2.4.0 pairing is supported by symbol and header evidence. It has
-  not been proven at runtime.
+- The 0.20.0 + LiteRT 2.4.1 + dispatch 2.4.1 pairing is supported by symbol and ABI evidence. It has
+  not been proven on a device.
 - The TPU telemetry hooks are untested:
   - Whether the dispatch library honours `LITERT_VENDOR_HOOK_ARGS` set from inside the app process.
   - When the dumps are written.
@@ -315,27 +320,12 @@ EdgeDeck uses the bundle as-is and leaves the ExperimentalFlags NPU overrides nu
   somewhere else, or SELinux may hide them. A "not found" result produces a warning, not a hard block,
   and the user can still try to initialize.
 
-## Qualcomm Snapdragon NPU (v0.3.0)
+## Current NPU scope
 
-One APK carries both NPU paths; the backend is still `Backend.NPU(nativeLibraryDir = applicationInfo.nativeLibraryDir)`
-and LiteRT picks the dispatch library that matches the bundle.
-
-| Piece | Version | Notes |
-| :--- | :--- | :--- |
-| `litert-npu-runtime-qualcomm` | 2.4.0 | `libLiteRtDispatch_Qualcomm.so` exports `LiteRtDispatchQueryInterface` (the versioned ABI `libLiteRt` 2.4.0 requires) and dlopens `libQnnHtp.so` / `libQnnSystem.so`; reads `ADSP_LIBRARY_PATH` |
-| `com.qualcomm.qti:qnn-runtime` | 2.52.0 | = QAIRT 2.52.0.261104, the version LiteRT v2.4.0 pins in `third_party/qairt/workspace.bzl`. Bundled: `libQnnHtp.so`, `libQnnSystem.so`, `libQnnHtpPrepare.so`, `libQnnHtpV73/V75/V79/V81Stub.so` + `Skel.so` (DSP/GPU backends and other Hexagon versions excluded) |
-
-* **SoC → Hexagon:** SM8850 (Snapdragon 8 Elite Gen 5, US Galaxy S26) V81 · SM8750 V79 · SM8650 V75 · SM8550 V73.
-  "For Galaxy" variant suffixes (`SM8850-AC`) are treated as the base chip.
-* **Available** on Snapdragon requires the Qualcomm dispatch, `libQnnHtp.so`, `libQnnSystem.so`, the device's
-  Hexagon Stub/Skel in `nativeLibraryDir`, and `/vendor/lib64/libcdsprpc.so`; each missing piece is named.
-* Before an NPU load on Snapdragon EdgeDeck sets `ADSP_LIBRARY_PATH="<nativeLibraryDir>;/vendor/dsp/cdsp;/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp;/dsp"`
-  (logged; failure to set it is logged and never changes the backend). Tensor telemetry hooks are only set on Tensor.
-* **Models:** LiteRT-LM NPU bundles are AOT-compiled per SoC. For the US S26 the published test model is
-  `litert-community/Gemma3-1B-IT` → `Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm`. LiteRT's on-device (JIT) compilation
-  for Qualcomm applies to `CompiledModel`, not to LiteRT-LM LLM bundles.
-* **Unverified:** everything above on a real S26 (SoC strings, `libcdsprpc` access, QNN loading from the app, NPU
-  execution).
+The current source only bundles the Google Tensor dispatch path and targets Pixel 10 / Tensor G5. The Qualcomm/S26
+runtime implementation described in the v0.3.0 release notes has been removed from source and current support
+documentation. The published older APK and its historical licensing are described separately in
+[third-party notices](../THIRD_PARTY_NOTICES.md).
 
 ---
 

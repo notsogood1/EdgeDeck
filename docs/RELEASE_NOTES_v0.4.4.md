@@ -1,5 +1,8 @@
 **EdgeDeck v0.4.4** fixes the cause of the Pixel 10 NPU load failure ([#1](https://github.com/notsogood1/EdgeDeck/issues/1)). LiteRT was loading the Qualcomm dispatch library on the Tensor G5. Now each phone only ever sees its own. This release also makes the NPU encoder fallback impossible to miss, and licenses EdgeDeck under the Mozilla Public License 2.0. Installs over v0.4.3 in place.
 
+> [!NOTE]
+> **Historical release record:** Qualcomm/S26 runtime details and device-support claims in this note are not current. The current source targets Pixel 10 / Google Tensor G5 for NPU use.
+
 > [!IMPORTANT]
 > The cause comes from v0.4.3's on-device diagnostics; the fix itself hasn't been retested on a phone yet. EdgeDeck ships no model.
 

@@ -8,7 +8,8 @@ persistence and network use. Paths are relative to `EdgeDeck/`; Kotlin sources l
 
 > [!IMPORTANT]
 > Nothing here has been tested on a Pixel 10 (Tensor G5). Statements about NPU behaviour describe
-> what the code does, not observed results.
+> what the code does, not observed results. The current working tree also has an experimental API-server
+> draft that has not been compiled or device-tested; Funnel is not integrated.
 
 ---
 
@@ -18,8 +19,8 @@ persistence and network use. Paths are relative to `EdgeDeck/`; Kotlin sources l
 | :--- | :--- | :--- |
 | `:domain` | Pure Kotlin (coroutines, kotlinx.serialization only) | Models, interfaces, pure rules (compatibility, backend ladder, versions, SoC names) |
 | `:data` | Android library | Typed JSON DataStores, SAF import (`ContentResolver`), app-private model files |
-| `:inference` | Android library | LiteRT-LM 0.20.0, LiteRT 2.4.0 (+ `litert-gpu`), Google Tensor dispatch runtime 2.4.0 (`litert-npu-runtime-google-tensor`) |
-| `:app` | Android application | Jetpack Compose UI, ViewModels, `SessionController`, Koin startup |
+| `:inference` | Android library | LiteRT-LM 0.20.0, LiteRT 2.4.1 (+ `litert-gpu`), Google Tensor dispatch 2.4.1 only |
+| `:app` | Android application | Jetpack Compose UI, ViewModels, `SessionController`, Live mode, foreground work/API services, local crash log and Koin startup |
 
 Versions are pinned in `gradle/libs.versions.toml` and mirrored in `inference/.../RuntimeInfo.kt`.
 
@@ -39,15 +40,23 @@ Dependencies point only toward `:domain`. `:data` and `:inference` do not know a
 
 ## Koin modules
 
-Started in `app/.../EdgeDeckApp.kt`. The v0.1.0 modules are listed below; v0.2.0 adds bindings for the
-Hugging Face browser, the update checker and per-model settings.
+All application bindings are loaded from `EdgeDeckApp.kt`.
 
 | Module | File | Binds |
 | :--- | :--- | :--- |
-| `dataModule` | `data/.../di/DataModule.kt` | `EdgeDeckDataStores` (single), `SettingsRepository`, `SessionStateRepository`, `ConversationRepository`, `PerformanceLogRepository`, `ModelLibraryRepository` (with `ModelImporter`) |
-| `inferenceModule` | `inference/.../di/InferenceModule.kt` | `DeviceProbe`, `ModelInspector`, `CompatibilityChecker` (`DefaultCompatibilityChecker`), `InferenceEngine` (`LiteRtInferenceEngine`) |
-| `appModule` | `app/.../di/AppModule.kt` | `SessionController` (single), `HomeViewModel`, `PerformanceViewModel`, `SettingsViewModel` |
-| `libraryChatModule` | `app/.../feature/LibraryChatModule.kt` | `LibraryViewModel`, `ChatViewModel` |
+| `dataModule` | `data/.../di/DataModule.kt` | DataStore repositories and `ModelLibraryRepository` with the SAF import pipeline |
+| `attachmentModule` | `data/.../attachments/AttachmentModule.kt` | `AttachmentStore` for app-private chat media |
+| `modelSettingsModule` | `data/.../modelsettings/ModelSettingsModule.kt` | Persistent per-model backend and generation settings |
+| `huggingFaceModule` | `data/.../hf/HuggingFaceModule.kt` | HTTP transport, catalog, resumable downloader, download records and `HfDownloads` |
+| `updateModule` | `data/.../update/UpdateModule.kt` | Update preferences and GitHub `UpdateManager` (check only; no APK download/install) |
+| `inferenceModule` | `inference/.../di/InferenceModule.kt` | `DeviceProbe`, `ModelInspector`, `CompatibilityChecker`, `InferenceEngine` |
+| `appModule` | `app/.../di/AppModule.kt` | `SessionController`, Home, Performance and Settings ViewModels |
+| `libraryChatModule` | `app/.../feature/LibraryChatModule.kt` | Library and Chat ViewModels |
+| `huggingFaceUiModule` | `app/.../feature/library/hf/HfUiModule.kt` | Hugging Face browser ViewModel |
+| `updateUiModule` | `app/.../feature/update/UpdateUiModule.kt` | Build-specific `UpdateConfig` and update ViewModel |
+| `liveModule` | `app/.../feature/live/LiveModule.kt` | Live mode ViewModel |
+| `apiServerModule` | `app/.../server/ApiServerModule.kt` | API token store and OpenAI-compatible local API controller |
+| `workModule` | `app/.../work/WorkModule.kt` | App-lifetime work scope, import/generation hosts, background-work registry, idle unloader and crash log |
 
 ---
 
@@ -65,12 +74,19 @@ Hugging Face browser, the update checker and per-model settings.
 | `:data` | `library/ModelImporter.kt`, `library/DataStoreModelLibraryRepository.kt`, `library/ModelFileStore.kt` | Import pipeline, library, startup recovery |
 | `:data` | `library/AndroidModelStorage.kt`, `library/ContentResolverDocumentSource.kt` | Storage and SAF access |
 | `:data` | `repository/DataStore{Conversation,PerformanceLog,SessionState,Settings}Repository.kt` | Repositories |
+| `:data` | `hf/HfApi.kt`, `hf/HfFileDownloader.kt`, `hf/HfDownloadManager.kt` | Hugging Face catalog/download path; resumable downloads are verified before import |
+| `:data` | `attachments/` and `modelsettings/` | App-private chat media and per-model settings |
+| `:data` | `update/` | GitHub release metadata and user update preferences; never downloads or installs APKs |
 | `:inference` | `LiteRtInferenceEngine.kt` | One `Engine` at a time; all native calls on one dedicated thread under a mutex |
 | `:inference` | `LiteRtModelInspector.kt` | `ModelInfo.from(path)` without loading an engine; target SoC fallbacks |
 | `:inference` | `AndroidDeviceProbe.kt` | `Build`, `ActivityManager`, `Debug`, `PowerManager`, battery broadcast, library probes |
 | `:inference` | `GenerationLogic.kt` | Pure helpers: history mapping, conversation reuse, chunk accumulation, stats, TPU hook parsing |
 | `:app` | `session/SessionController.kt` | App-wide owner of load/unload |
-| `:app` | `feature/{home,library,chat,performance,settings}/` | Screens and ViewModels |
+| `:app` | `feature/{home,library,chat,performance,settings}/` | Main screens and ViewModels |
+| `:app` | `feature/live/` | Live voice/camera turn loop, offline-only speech output |
+| `:app` | `work/` | App-lifetime imports/generation, foreground-service coordination and idle unload |
+| `:app` | `server/` | Manual foreground HTTP API, token verifier, OpenAI-shaped routes; plain HTTP on all IPv4 interfaces, Funnel not integrated |
+| `:app` | `crash/` | Local crash log; reports are not automatically uploaded |
 | `:app` | `ui/components/BackendStatusPanel.kt`, `ui/format/Metrics.kt` | Backend panel, metric formatting |
 
 ---
@@ -90,13 +106,15 @@ like a picked file. Details: [Model import](MODEL_IMPORT.md).
 
 ### Load
 
-UI → `SessionController.loadModel(modelId, backend?)`. In v0.2.0 the backend comes from the model's
-remembered settings when the caller passes none. It runs on an application scope behind a mutex, so leaving a
-screen does not cancel a native init. `LiteRtInferenceEngine.load` initializes with exactly that backend
+UI → `SessionController.loadModel(modelId, backend?)`. If no backend is passed, the controller uses the
+model's remembered backend, then the global preference. It runs on an application scope behind a mutex, so leaving a
+screen does not cancel a native init. `LiteRtInferenceEngine.load` initializes with exactly that main backend
 (`Backend.CPU(threadCount)`, `Backend.GPU()` or `Backend.NPU(nativeLibraryDir)`). A failure becomes
-`EngineState.Failed`; **no other backend is tried**, by the engine or the controller. The controller logs
-`LOAD` (with `loadWallMs` and runtime init seconds) or `LOAD_FAILED` to the performance log and, on success,
-persists the active model id.
+`EngineState.Failed` if the load cannot be initialized. The main backend is never switched automatically. On an NPU
+load, the engine may make diagnostic attempts that move/disable vision and audio encoders while leaving the main
+text decoder on NPU; each change is reported, and if all plans fail the load is an error. The controller logs `LOAD`
+(with `loadWallMs` and runtime init seconds) or `LOAD_FAILED` to the performance log and, on success, persists the
+active model id.
 
 ### Quick model switch (v0.2.0)
 
@@ -126,6 +144,21 @@ of `notsogood1/EdgeDeck` and, if it is newer than the running version (from `Bui
 notes, APK file name and published SHA-256 (GitHub asset digest, or the `SHA-256:` line in the notes) and an
 **Open release page** button. EdgeDeck never downloads or installs APKs itself (in-app installation from v0.2.0
 was removed in v0.2.1); the user downloads the APK in the browser and installs it with Android's installer.
+
+---
+
+## Optional OpenAI-compatible API
+
+`Settings → OpenAI-compatible API server` generates/rotates a bearer key and manually starts or stops
+`OpenAiApiService`. The service holds the phone awake while the listener is active; the idle unloader therefore
+pauses while it is serving. The controller exposes `/v1/models` and `/v1/chat/completions` for the currently loaded
+model, including SSE streaming. It creates a transient `Conversation` directly for `InferenceEngine.generate`;
+API requests are not appended to app chat history or performance history. The server has bounded request sizes and
+a single generation mutex.
+
+The listener is `0.0.0.0:8765` plain HTTP. Its bearer key is stored as a SHA-256 verifier, but a key sent over the
+local network is not encrypted. Funnel is not integrated, and this phone service must not be described as
+Funnel-accessible. See [API server](API_SERVER.md) for the feature boundaries and Android/Funnel research status.
 
 ---
 
@@ -180,9 +213,9 @@ never shown as 0.
 
 | What | Where |
 | :--- | :--- |
-| Metadata | `filesDir/datastore/`: `library.json`, `conversations.json`, `settings.json`, `session.json`, `performance_log.json`. One JSON DataStore per file; unreadable files are replaced with the default value |
-| Per-model settings (v0.2.0) | Stored with EdgeDeck's settings in `filesDir/datastore/` |
-| Model bytes | `filesDir/models/<id>.litertlm` (temporary `<id>.litertlm.part` during import) |
+| Metadata | `filesDir/datastore/`: library, conversations, settings, session, performance log, per-model settings and `hf_downloads.json`. One JSON DataStore per file; unreadable files are replaced with the default value |
+| Model bytes | `filesDir/models/<id>.litertlm`; temporary `.part` files are used during import/download and recovered at startup |
+| Chat media | App-private attachment files referenced by conversation metadata; unreferenced media is cleaned up at startup |
 | Runtime cache (optional) | `cacheDir/litertlm` when `useRuntimeCacheDir` is enabled |
 | Backup | `android:allowBackup="false"` |
 
@@ -194,7 +227,7 @@ Inference is fully on-device. From v0.2.1 the manifest declares:
 
 | Permission | Used for |
 | :--- | :--- |
-| `android.permission.INTERNET` | Only user-initiated actions: Hugging Face browse/download and the GitHub Releases update check |
+| `android.permission.INTERNET` | Hugging Face browsing/downloads, GitHub release checks (on request, or at launch if the user opted in), and incoming requests to the optional API server while manually enabled |
 | `android.permission.CAMERA` (v0.4.0) | Photos for vision models and Live mode; requested at runtime when used |
 | `android.permission.RECORD_AUDIO` (v0.4.0) | Voice for audio models and Live mode; requested at runtime when used |
 
@@ -202,9 +235,14 @@ v0.2.0 also declared `REQUEST_INSTALL_PACKAGES` and an update `FileProvider`; bo
 Unused components merged from LiteRT's transitive dependencies (Google Play Core asset delivery, WorkManager,
 Room) are stripped with `tools:node="remove"`.
 
-There is no telemetry, analytics or background network traffic. `ACCESS_NETWORK_STATE` and the other
-`androidx.work` permissions merged in by `litert-api` are removed (`tools:node="remove"`). Models picked from
-storage go through SAF, which needs no storage permission. The manifest declares `libOpenCL.so` as an optional
-native library for the GPU backend.
+There is no telemetry or analytics, and crash reports are stored locally rather than uploaded. The optional API
+server binds plain HTTP on all IPv4 interfaces at port 8765 only while the user starts its foreground service. It
+uses bearer authentication but does not encrypt traffic. LAN/VPN reachability has not been verified. Tailscale Funnel
+is not integrated; Android Funnel support and TLS forwarding have not been established. API requests are not stored
+as chats or performance-history rows.
+A download the user starts may continue after the app is backgrounded.
+`ACCESS_NETWORK_STATE` and the other `androidx.work` permissions merged in by `litert-api` are removed
+(`tools:node="remove"`). Models picked from storage go through SAF, which needs no storage permission. The manifest
+declares `libOpenCL.so` as an optional native library for the GPU backend.
 
 [← Back to README](../README.md)

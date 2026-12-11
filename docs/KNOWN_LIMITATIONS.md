@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-What is unverified in EdgeDeck v0.5.5, what is limited by design, and what to expect from the build host.
+The published v0.5.5 APK remains the historical baseline. The current working tree removes the old Qualcomm/S26 runtime and adds an experimental API-server draft; these edits have not been compiled or device-tested.
 
 ---
 
@@ -11,7 +11,7 @@ What is unverified in EdgeDeck v0.5.5, what is limited by design, and what to ex
 | Area | Limitation |
 | :--- | :--- |
 | **On-device testing** | None of any kind. The APK was built and unit-tested on a Raspberry Pi; it has not been installed on a phone |
-| **Tensor G5 TPU/NPU path** | Wiring: `Backend.NPU(nativeLibraryDir)` → `libLiteRt` 2.4.1 → `libLiteRtDispatch_GoogleTensor.so` 2.4.1 (extracted, `useLegacyPackaging`) → vendor `libedgetpu_litert.so`. v0.4.1–v0.4.3 failed on a Pixel 10 because LiteRT loaded `libLiteRtDispatch_Qualcomm.so` (both dispatch libraries ship in the one APK, and LiteRT takes the first it finds; confirmed by the v0.4.3 on-device diagnostics, [#1](https://github.com/notsogood1/EdgeDeck/issues/1)). From v0.4.4 `Backend.NPU` gets a per-SoC directory (`filesDir/litert_dispatch/<vendor>/`) of symlinks to only the matching dispatch library. Whether the Tensor NPU then initializes is unverified until retested |
+| **Tensor G5 TPU/NPU path** | Current source bundles the Google Tensor dispatch 2.4.1 only and builds `filesDir/litert_dispatch/google_tensor/` with its dispatch/plugin symlinks before an NPU load. The path had a dispatch-selection failure in earlier releases ([#1](https://github.com/notsogood1/EdgeDeck/issues/1)); the current source cleanup has not been built, and Pixel 10 NPU execution remains unverified |
 | **In-app TPU hook telemetry** | **Unverified.** TPU tile time and energy come from the Google Tensor dispatch hooks (`LITERT_VENDOR_HOOK_ARGS`), which Google documents only for CLI tools. EdgeDeck sets the variable in-process before an NPU load and parses the dump files if they appear. If the dispatch library ignores it in an app, those metrics stay *Unavailable* |
 | **Hook setting changes** | The dispatch library may read `LITERT_VENDOR_HOOK_ARGS` once per process; toggling the setting may need an app restart |
 | **GPU availability** | Inferred from `libOpenCL.so` on vendor paths; the real GPU init result is only known after a load |
@@ -19,14 +19,14 @@ What is unverified in EdgeDeck v0.5.5, what is limited by design, and what to ex
 | **`LiteRtStamp` fallback** | Reading the bundle's build stamp has not been exercised on a device, and not every published bundle may carry one. The filename fallback is a guess by nature and is labelled as such |
 | **CPU/GPU on the Tensor_G5 bundle** | Whatever `ModelInfo.supportedBackends` reports after import; not tested |
 | **Hugging Face and update flows** | Not exercised end to end on a phone |
-| **Snapdragon / Galaxy S26 (v0.3.0)** | Not tested on an S26. Unverified: the exact `Build.SOC_MANUFACTURER`/`SOC_MODEL` strings (EdgeDeck accepts "QTI"/"Qualcomm" and `SM8850` incl. "-Ax" variant suffixes), that the app can open `/vendor/lib64/libcdsprpc.so`, that the bundled QNN runtime loads from the app with `ADSP_LIBRARY_PATH` set to the app's native library dir, and NPU execution of the published `Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm`. Adreno GPU/CPU use the same paths as on the Pixel |
+
 | **Images / audio (v0.4.0)** | Not tested on a phone. Whether a given bundle's vision/audio encoders initialize on the chosen encoder backend (default vision GPU, audio CPU), and whether the runtime accepts an empty text part before media (sent when the user types nothing), is unverified |
 | **Live mode (v0.4.0)** | Not tested on a phone. Turn detection is a simple energy-based voice detector; replies are spoken by the phone's TextToSpeech engine, only with a voice that reports it works offline (since v0.5.5; without one, replies are text only). Barge-in can be triggered by speaker echo on devices without echo cancellation |
 | **Background work (v0.5.0)** | Not tested on a phone. Downloads, imports and replies run in the app process; a foreground service (dataSync for downloads/imports, specialUse for a reply) keeps it alive, with a partial wake lock and a Wi-Fi lock during downloads. Android 15+ limits dataSync services to about 6 h a day: EdgeDeck then pauses downloads (partial kept). If the process is killed anyway, a partial download can be resumed from the Library; an interrupted import or reply cannot and must be restarted. Without the notification permission (Android 13+) the work still runs, but its notification is hidden |
 | **Crash log (v0.5.0)** | Java/Kotlin crashes are saved with the stack trace. Native crashes, ANRs and in-use kills come from Android's exit records on the next start; for native crashes only the readable strings of the tombstone are shown (signal, abort message, symbols), not a symbolized backtrace |
 | **Web (GPU Artisan) builds** | Files like `gemma-4-E4B-it-gpu.litertlm` are the LiteRT-LM.js / WebGPU build (`tf_lite_artisan_text_decoder`). LiteRT-LM 0.20.0 runs them through its GPU_ARTISAN executor on Android, which produced garbled replies on a Pixel 10 ([#13](https://github.com/notsogood1/EdgeDeck/issues/13)). EdgeDeck warns and does not block the GPU load; use the standard file instead |
 | **Audio encoder backend** | Since v0.5.4 the audio encoder runs on CPU, or on NPU only for an NPU-compiled audio section; GPU is not used. LiteRT-LM failed to build the audio encoder on the GPU when a conversation started (LFM3-Omni-2B on a Pixel 10, [#14](https://github.com/notsogood1/EdgeDeck/issues/14)) |
-| **Qualcomm NPU models** | Only bundles AOT-compiled for the device's exact SoC run on its NPU (SM8850 for the US S26); SM8750/SM8650/SM8550 bundles are for other Hexagon generations |
+| **OpenAI-compatible API server** | Experimental source draft only. It has not been compiled, run on Android, or tested with clients. It binds plain HTTP on all IPv4 interfaces; reachability over LAN/VPN is unverified, and it provides neither TLS nor Funnel integration; see [API server](API_SERVER.md) |
 
 ---
 
@@ -35,11 +35,12 @@ What is unverified in EdgeDeck v0.5.5, what is limited by design, and what to ex
 | Topic | Limitation |
 | :--- | :--- |
 | **Background permissions (v0.5.0)** | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `FOREGROUND_SERVICE_SPECIAL_USE`, `WAKE_LOCK` and `POST_NOTIFICATIONS` are declared for the background work service. v0.2.1 had removed `WAKE_LOCK` and the foreground-service permissions while slimming the manifest after the Play Protect flag (which was caused by in-app installation, still absent). Whether Play Protect reacts to them is untested |
-| **`INTERNET` permission** | Present from v0.2.0, used only for user-initiated actions: Hugging Face browse/download and the GitHub Releases update check (or a check on start, if the user opts in). No telemetry, analytics or background traffic, but the permission itself is granted at install like for any Android app |
+| **`INTERNET` permission** | Used for Hugging Face browse/download, GitHub Releases checks (on request, or at launch if the user opted in), and the optional API server only while manually started. The API listener uses plain HTTP and is not safe to expose to the Internet. No telemetry, analytics or automatic crash-report upload |
 | **Signing key continuity** | In-place updates require every future release to be signed with the same release key as v0.2.0. If that key were lost, users would have to uninstall and reinstall (losing app data). Android itself refuses an update signed with a different key |
 | **v0.1.0 → v0.2.0** | v0.1.0 was a debug build (`com.edgedeck.app.debug`, debug key). It cannot update in place to `com.edgedeck.app`; a one-time install of the release build is needed. The apps coexist and do not share data, so models must be imported again |
 | **Updates are manual** | From v0.2.1 EdgeDeck only checks for a newer release and opens its GitHub page; download the APK in the browser, compare the SHA-256 shown in the app, and install it with Android's installer. v0.2.0 (which could install updates itself) was flagged "Harmful app blocked" by Google Play Protect on a Pixel; whether v0.2.1 passes is untested |
 | **Downloads need space** | A Hugging Face download needs room for the file plus 64 MiB headroom in app storage |
+| **Tailscale Funnel** | No supported Android-to-Funnel path has been established. Tailscale issue [#17071](https://github.com/tailscale/tailscale/issues/17071) requests Android Funnel support; [#21719](https://github.com/tailscale/tailscale/issues/21719) reports Android `tsnet.ListenFunnel` TLS failures. EdgeDeck has no Funnel integration; do not expose its HTTP listener to the Internet |
 
 ---
 
@@ -66,7 +67,7 @@ What is unverified in EdgeDeck v0.5.5, what is limited by design, and what to ex
 | :--- | :--- |
 | **aapt2** | A native build from AOSP `android-17.0.0_r1` (version 2.20) via `android.aapt2FromMavenOverride`, not Google's Maven binary (see [aapt2 on ARM64](AAPT2_ARM64.md)). AGP prints an "experimental option" warning for it |
 | **Build time** | On a Raspberry Pi 4, a clean build takes about 12 min; a from-source aapt2 about 1.5–2 h |
-| **APK size** | Larger from v0.3.0: Qualcomm QNN runtime (HTP + Hexagon V73–V81) is bundled alongside LiteRT, the GPU accelerator, LiteRT-LM JNI and both NPU dispatch libraries; unminified |
+| **APK size** | The published v0.5.5 APK includes older multi-vendor NPU artifacts. The current source removes the Qualcomm dispatch and QNN runtime; a new APK size has not been measured |
 | **`androidx.work`** | Pulled in transitively by `litert-api`; its permissions are removed from the manifest. Its components remain declared but unused |
 
 ---

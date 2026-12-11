@@ -320,18 +320,9 @@ object LiteRtLmBundleReader {
         }
     }
 
-    private val TENSOR_FILE_SOC = Regex("""(?i)_Google_Tensor_G(\d+)(?=[._]|$)""")
-    private val QUALCOMM_FILE_SOC = Regex("""(?i)_(?:Qualcomm_)?(SM|QCS)(\d{4})(?=[._]|$)""")
+    private val TENSOR_FILE_SOC = Regex("""(?i)(?:^|_)Google_Tensor_G(\d+)(?=[._]|$)""")
 
-    /**
-     * Filename fallback (the caller marks it [com.edgedeck.domain.NpuSocSource.FILE_NAME_FALLBACK]):
-     * `..._Google_Tensor_G5.litertlm` -> ("Google", "Tensor_G5"); `..._sm8750.litertlm`,
-     * `..._SM8750...`, `..._Qualcomm_SM8850...` -> ("Qualcomm", "SM8750"/"SM8850");
-     * `..._Qualcomm_QCS8275.litertlm` -> ("Qualcomm", "QCS8275").
-     */
-    fun socFromFileName(name: String): Pair<String, String>? {
-        TENSOR_FILE_SOC.find(name)?.let { return "Google" to "Tensor_G${it.groupValues[1]}" }
-        QUALCOMM_FILE_SOC.find(name)?.let { return "Qualcomm" to it.groupValues[1].uppercase() + it.groupValues[2] }
-        return null
-    }
+    /** Filename fallback for an explicit `..._Google_Tensor_G5.litertlm` target; not model verification. */
+    fun socFromFileName(name: String): Pair<String, String>? =
+        TENSOR_FILE_SOC.find(name)?.let { "Google" to "Tensor_G${it.groupValues[1]}" }
 }

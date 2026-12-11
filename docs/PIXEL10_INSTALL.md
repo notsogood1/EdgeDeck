@@ -1,10 +1,10 @@
-# Pixel 10 and Galaxy S26 install
+# Pixel 10: install and verification
 
 [← Back to README](../README.md)
 
-Step-by-step ADB install of the EdgeDeck v0.4.0 release APK on a Pixel 10, plus how to check whether the
-Tensor G5 TPU/NPU actually runs and what to send back. The same APK runs on the US Galaxy S26
-(Snapdragon 8 Elite Gen 5, SM8850): see [Galaxy S26 (Snapdragon)](#10-galaxy-s26-snapdragon) at the end.
+Step-by-step ADB install of the published EdgeDeck v0.5.5 release APK on a Pixel 10, plus how to check whether the
+Tensor G5 TPU/NPU actually runs and what to send back. The instructions below describe that historical release APK;
+the current source removes the old Qualcomm/S26 runtime and has not yet been built or released.
 
 > [!IMPORTANT]
 > Nothing here has been run on a physical Pixel 10 yet. The commands are what to run; record the output.
@@ -14,7 +14,7 @@ Tensor G5 TPU/NPU actually runs and what to send back. The same APK runs on the 
 | **Package** | `com.edgedeck.app` (release-signed) |
 | **Activity** | `com.edgedeck.app/.MainActivity` |
 | **App log tag** | `EdgeDeckInference` |
-| **APK** | Release asset on [GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases/latest); see [release notes](RELEASE_NOTES_v0.2.0.md) for the file name and SHA-256 |
+| **APK** | `EdgeDeck-v0.5.5.apk` from [GitHub Releases](https://github.com/notsogood1/EdgeDeck/releases/tag/v0.5.5); verify against [v0.5.5 release notes](RELEASE_NOTES_v0.5.5.md) |
 
 ---
 
@@ -43,8 +43,8 @@ Set `APK` to the release asset you downloaded, and check its SHA-256 against the
 
 
 ```bash
-APK=~/Downloads/EdgeDeck-v0.4.0.apk              # the release asset's file name
-sha256sum "$APK"                                 # must match RELEASE_NOTES_v0.4.0.md
+APK=~/Downloads/EdgeDeck-v0.5.5.apk              # the release asset's file name
+sha256sum "$APK"                                 # must match RELEASE_NOTES_v0.5.5.md
 adb install -r "$APK"
 adb shell am start -n com.edgedeck.app/.MainActivity
 adb shell pm dump com.edgedeck.app | grep -i nativeLibraryDir
@@ -56,8 +56,8 @@ need the debug build (`com.edgedeck.app.debug`, built with `./gradlew assembleDe
 
 > [!NOTE]
 > **v0.1.0 users:** the v0.1.0 debug build (`com.edgedeck.app.debug`) cannot be updated in place to
-> `com.edgedeck.app`. Install the release APK once; both apps can stay installed side by side. Their data is
-> separate. Later release builds install over it in place (same key); Settings > Updates tells you when one exists.
+> `com.edgedeck.app`. Install the current release APK; both apps can stay installed side by side, but their data is
+> separate. Later release builds install over the release app in place (same signing key).
 
 ---
 
@@ -141,14 +141,15 @@ Run the same prompt three times, explicitly choosing CPU, GPU, then TPU/NPU (sep
 
 ---
 
-## 8. Optional: in-app update check
+## 8. Optional: check for updates
 
-Settings > Check for updates. With v0.3.0 being the latest release, EdgeDeck should report that it is up to date;
-when a newer release exists it shows its SHA-256 and an **Open release page** button (EdgeDeck never downloads or
-installs APKs itself). No network request should happen unless you start the check or opted in to checks on start.
+Settings > Check for updates checks GitHub Releases. For v0.5.5, it should report that the app is up to date if no
+newer release exists. If one does, the app shows its version, notes and SHA-256, then opens the release page. EdgeDeck
+does not download or install APKs; download the release there and use Android's installer. The check runs only when
+you request it, or at launch if you opted in.
 
-> **Play Protect:** v0.2.0 was blocked as "Harmful app" on a Pixel. If v0.2.1 is flagged too, note the exact
-> wording; "More details → Install anyway" or a Play Protect appeal are the options.
+> **Play Protect:** a warning was reported for v0.2.0. The status for v0.5.5 has not been verified. If Play Protect
+> warns about the current APK, record the exact wording and follow its current guidance.
 
 ---
 
@@ -163,38 +164,7 @@ Attach:
 
 Open an issue on [GitHub Issues](https://github.com/notsogood1/EdgeDeck/issues) with these attached.
 
-## 10. Galaxy S26 (Snapdragon)
-
-The same `EdgeDeck-v0.4.0.apk` installs on the US Galaxy S26/S26+/S26 Ultra (`adb install -r`). Nothing on an
-S26 has been tested yet.
-
-```bash
-adb shell getprop ro.soc.manufacturer      # expected QTI (unverified)
-adb shell getprop ro.soc.model             # expected SM8850 or a variant such as SM8850-AC (unverified)
-adb shell ls -l /vendor/lib64/libcdsprpc.so
-```
-
-1. **Home → Device** should show the SoC as Snapdragon 8 Elite Gen 5 with **NPU: Hexagon V81**, and the NPU row as
-   **NPU (Hexagon)**. *Available* lists any missing piece by name (Qualcomm dispatch, `libQnnHtp.so`,
-   `libQnnSystem.so`, `libQnnHtpV81Stub.so`/`Skel.so`, `libcdsprpc.so`).
-2. **NPU model:** Library → Hugging Face → `litert-community/Gemma3-1B-IT` → `Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm`
-   (693 MB; the file row should say "matches this device"). Bundles for `sm8750`/`sm8650`/`sm8550` are for other
-   Hexagon generations and will be marked incompatible for the NPU.
-3. Load it on **NPU (Hexagon)** and chat. On failure the NPU row shows *Error* with the runtime message; nothing
-   falls back to CPU/GPU.
-4. **GPU (Adreno) / CPU:** load a generic model (e.g. `gemma-4-E2B-it.litertlm`, or
-   `Qwen3.5-4B_mixed_int4_gpu_composite_v0200.litertlm` for the GPU) and pick the backend explicitly.
-
-```bash
-adb logcat -v time | grep -i -E "edgedeck|litert|qnn|htp|dsp|adsp|cdsp|fastrpc" | tee edgedeck-s26.txt
-```
-
-EdgeDeck sets `ADSP_LIBRARY_PATH` to the app's native library dir (plus the vendor DSP paths) before an NPU load on
-Snapdragon; the value is logged under the `EdgeDeckInference` tag.
-
----
-
-## 11. Images, audio and Live mode (v0.4.0)
+## 10. Images, audio and Live mode
 
 1. Import a model whose card in the Library lists **Vision** and/or **Audio** (e.g. the official
    `gemma-4-E2B-it_Google_Tensor_G5.litertlm`, whose bundle has vision and audio encoder sections). The evidence line

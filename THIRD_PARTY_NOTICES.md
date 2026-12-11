@@ -1,9 +1,10 @@
 # Third-party notices
 
-EdgeDeck's own source code is licensed under the [Mozilla Public License 2.0](LICENSE). The release APK also
-contains third-party software, which keeps its own license. This file lists the libraries in the release build's
-runtime classpath (`:app:releaseRuntimeClasspath`, 230 artifacts in v0.4.4), with the license declared in each
-artifact's Maven POM. Test-only libraries (JUnit) are not shipped and are not listed.
+EdgeDeck's own source code is licensed under the [Mozilla Public License 2.0](LICENSE). This notice retains the
+third-party license inventory for the published v0.5.5 APK, which remains downloadable. It does not describe the
+current working-tree dependency set: current source removes the old Qualcomm dispatch/QNN dependencies and has not
+yet produced a replacement APK. Regenerate these notices from the dependency graph when the next release is built.
+Test-only libraries (JUnit) are not shipped and are not listed.
 
 ## How MPL-2.0 fits with these licenses
 
@@ -11,13 +12,13 @@ MPL-2.0 is a file-level copyleft: it covers EdgeDeck's own source files, and §3
 "Larger Work" with code under other licenses. Each component keeps its own license.
 - **Apache-2.0** components (most entries below) are compatible with MPL-2.0 in such a combination. Their license
   and notice terms are met by this file and the license texts linked here.
-- **Proprietary SDK components** (Qualcomm QNN runtime, Google Play Core, Google Play services) aren't covered by
-  MPL-2.0 or relicensed by it. They're redistributed only as unmodified binaries inside the APK, under their own
-  terms. Anyone who redistributes the APK must follow those terms too.
+- **Proprietary SDK components in the v0.5.5 APK** (Qualcomm QNN runtime, Google Play Core, Google Play services)
+  aren't covered by MPL-2.0 or relicensed by it. They're redistributed only as unmodified binaries inside that APK,
+  under their own terms. Anyone who redistributes the APK must follow those terms too.
 - **No model is bundled.** Model files a user imports keep their own licenses. The official Gemma 4 E2B bundle is
   Apache-2.0 according to its model card.
 
-## Inference runtime (native code)
+## Inference runtime (native code in the published v0.5.5 APK)
 
 | Component | Version | License | Source |
 | :--- | :--- | :--- | :--- |
@@ -26,8 +27,6 @@ MPL-2.0 is a file-level copyleft: it covers EdgeDeck's own source files, and §3
 | LiteRT NPU runtime for Google Tensor (`litert-npu-runtime-google-tensor`: `libLiteRtDispatch_GoogleTensor.so`, `libLiteRtCompilerPlugin_google_tensor.so`) | 2.4.1 | Apache-2.0 | https://github.com/google-ai-edge/LiteRT |
 | LiteRT NPU runtime for Qualcomm (`litert-npu-runtime-qualcomm`: `libLiteRtDispatch_Qualcomm.so`, `libLiteRtCompilerPlugin_Qualcomm.so`) | 2.4.1 | Apache-2.0 | https://github.com/google-ai-edge/LiteRT |
 | Qualcomm QNN runtime (`com.qualcomm.qti:qnn-runtime`: `libQnnHtp*.so`, `libQnnSystem.so`, Hexagon V73–V81 Stub/Skel) | 2.52.0 (QAIRT 2.52.0.261104) | **Qualcomm AI Hub Model License** (proprietary; redistributed unmodified as part of the app) | https://softwarecenter.qualcomm.com/api/download/software/licenses/ai_model_hub/v1/LICENSE.pdf |
-
-Build without QNN: `-Pedgedeck.bundleQnn=false`. The Snapdragon NPU path then needs the QNN libraries from another source.
 
 ## Proprietary Google SDK components (pulled in transitively by `litert-api`)
 

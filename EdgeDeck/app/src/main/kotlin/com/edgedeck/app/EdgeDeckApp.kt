@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Build
 import android.util.Log
 import com.edgedeck.app.di.appModule
+import com.edgedeck.app.server.apiServerModule
 import com.edgedeck.app.feature.libraryChatModule
 import com.edgedeck.data.attachments.AttachmentStore
 import com.edgedeck.data.attachments.attachmentModule
@@ -39,12 +40,12 @@ class EdgeDeckApp : Application() {
         super.onCreate()
         // First: record uncaught exceptions to a file shown on the next start.
         val crashLog = com.edgedeck.app.crash.CrashLog(this).also { it.installHandler() }
-        // Backend labels depend on the SoC vendor (Tensor / Snapdragon); Build.SOC_* are constants.
+        // Backend labels name Tensor hardware only when the current SoC matches the bundled target.
         DeviceSocHolder.soc = SocCatalog.identify(Build.SOC_MANUFACTURER.orEmpty(), Build.SOC_MODEL.orEmpty())
         startKoin {
             androidContext(this@EdgeDeckApp)
             modules(dataModule, attachmentModule, modelSettingsModule, inferenceModule, appModule, libraryChatModule, updateModule, updateUiModule, huggingFaceModule, huggingFaceUiModule, liveModule,
-                com.edgedeck.app.work.workModule, org.koin.dsl.module { single { crashLog } })
+                apiServerModule, com.edgedeck.app.work.workModule, org.koin.dsl.module { single { crashLog } })
         }
         appScope.launch { crashLog.collectExitReasons() }
         startBackgroundWork()

@@ -14,7 +14,7 @@ val workModule = module {
     single { ImportManager(get(), get(named(WORK_SCOPE))) }
     single { GenerationHost(get(named(WORK_SCOPE))) }
     single { BackgroundWork(get(), get(), get(), get(named(WORK_SCOPE))) }
-    single { IdleUnloader(get(), get(), get(), get(named(WORK_SCOPE))) }
+    single { IdleUnloader(get(), get(), get(), get(), get(named(WORK_SCOPE))) }
     single { CrashLog(androidContext()) }
 }
 

@@ -1,5 +1,8 @@
 **EdgeDeck v0.4.0** lets models that can see and hear take images and audio — from the photo picker, the camera and the mic — and adds a Live mode with camera and voice in and spoken replies out. A short guide now explains how to use the app. Same single APK for the Pixel 10 and the US Galaxy S26; installs over v0.3.x in place.
 
+> [!NOTE]
+> **Historical release record:** Qualcomm/S26 runtime details and device-support claims in this note are not current. The current source targets Pixel 10 / Google Tensor G5 for NPU use.
+
 > [!IMPORTANT]
 > Images, audio and Live mode are not yet tested on a phone, and NPU execution is still unverified on both devices. EdgeDeck ships no model.
 
@@ -20,7 +23,7 @@
 * None reported against v0.3.1.
 
 ## ⚠️ Known issues
-* Untested on device: encoder initialization per backend, empty-text turns (media only), Live-mode turn detection (energy-based) and echo-triggered barge-in on phones without echo cancellation. See [Known limitations](https://github.com/notsogood1/EdgeDeck/blob/main/docs/KNOWN_LIMITATIONS.md) and [install guide](https://github.com/notsogood1/EdgeDeck/blob/main/docs/PIXEL10_INSTALL.md#11-images-audio-and-live-mode-v040).
+* Untested on device: encoder initialization per backend, empty-text turns (media only), Live-mode turn detection (energy-based) and echo-triggered barge-in on phones without echo cancellation. See [Known limitations](https://github.com/notsogood1/EdgeDeck/blob/main/docs/KNOWN_LIMITATIONS.md) and [install guide](https://github.com/notsogood1/EdgeDeck/blob/main/docs/PIXEL10_INSTALL.md#10-images-audio-and-live-mode).
 
 ## 📦 Assets
 | File | Size | SHA-256 |

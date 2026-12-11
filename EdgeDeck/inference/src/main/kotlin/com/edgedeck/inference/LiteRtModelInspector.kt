@@ -178,13 +178,7 @@ internal object SocResolution {
         return base
     }
 
-    /** Maps the stamp's SoC manufacturer to LiteRT-LM's NpuBrand names; unknown makers kept verbatim. */
-    fun brandFor(manufacturer: String): String = when (manufacturer.trim().lowercase()) {
-        "google" -> NpuBrand.GOOGLE_TENSOR.name
-        "qualcomm" -> NpuBrand.QUALCOMM.name
-        "mediatek" -> NpuBrand.MEDIATEK.name
-        "intel" -> NpuBrand.INTEL.name
-        "samsung" -> NpuBrand.SAMSUNG.name
-        else -> manufacturer.trim()
-    }
+    /** Maps the supported Tensor stamp to LiteRT-LM's brand; all other makers remain informational metadata. */
+    fun brandFor(manufacturer: String): String =
+        if (manufacturer.trim().equals("google", ignoreCase = true)) NpuBrand.GOOGLE_TENSOR.name else manufacturer.trim()
 }

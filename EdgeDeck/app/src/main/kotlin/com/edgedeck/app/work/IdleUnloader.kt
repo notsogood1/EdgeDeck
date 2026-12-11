@@ -2,6 +2,8 @@ package com.edgedeck.app.work
 
 import android.util.Log
 import com.edgedeck.app.session.SessionController
+import com.edgedeck.app.server.ApiServerState
+import com.edgedeck.app.server.OpenAiApiController
 import com.edgedeck.domain.EngineState
 import com.edgedeck.domain.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -18,8 +20,14 @@ import kotlinx.coroutines.launch
 /** Pure decision for the background idle unload (issue #4), unit-tested. */
 object IdleUnloadRule {
     /** Delay in ms before unloading, or null = do not schedule an unload now. */
-    fun delayMs(inForeground: Boolean, workActive: Boolean, modelLoaded: Boolean, unloadAfterMinutes: Int?): Long? = when {
-        inForeground || workActive || !modelLoaded -> null
+    fun delayMs(
+        inForeground: Boolean,
+        workActive: Boolean,
+        modelLoaded: Boolean,
+        unloadAfterMinutes: Int?,
+        apiServerActive: Boolean = false,
+    ): Long? = when {
+        inForeground || workActive || apiServerActive || !modelLoaded -> null
         unloadAfterMinutes == null || unloadAfterMinutes <= 0 -> null
         else -> unloadAfterMinutes * 60_000L
     }
@@ -34,6 +42,7 @@ class IdleUnloader(
     private val session: SessionController,
     private val work: BackgroundWork,
     private val settings: SettingsRepository,
+    private val apiServer: OpenAiApiController,
     private val scope: CoroutineScope,
 ) {
     private val foreground = MutableStateFlow(true)
@@ -47,8 +56,14 @@ class IdleUnloader(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun start() {
         scope.launch {
-            combine(foreground, work.items, session.engineState, settings.settings) { fg, items, engine, s ->
-                IdleUnloadRule.delayMs(fg, items.isNotEmpty(), engine is EngineState.Ready, s.backgroundUnloadMinutes)
+            combine(foreground, work.items, session.engineState, settings.settings, apiServer.state) { fg, items, engine, s, server ->
+                IdleUnloadRule.delayMs(
+                    inForeground = fg,
+                    workActive = items.isNotEmpty(),
+                    modelLoaded = engine is EngineState.Ready,
+                    unloadAfterMinutes = s.backgroundUnloadMinutes,
+                    apiServerActive = server is ApiServerState.Starting || server is ApiServerState.Running,
+                )
             }.distinctUntilChanged().collectLatest { wait ->
                 if (wait == null) return@collectLatest
                 delay(wait)

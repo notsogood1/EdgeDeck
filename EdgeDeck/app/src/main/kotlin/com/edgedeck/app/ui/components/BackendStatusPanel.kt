@@ -55,19 +55,11 @@ object DeviceSocHolder {
 /** Backend label for this device ([DeviceSocHolder]). */
 fun backendDisplayName(kind: BackendKind): String = backendDisplayName(kind, DeviceSocHolder.soc?.vendor)
 
-/**
- * Backend label by device SoC vendor: NPU = "TPU / NPU (Tensor)" on Google Tensor (or vendor not yet
- * known), "NPU (Hexagon)" on Qualcomm Snapdragon, "NPU" otherwise; GPU = "GPU (Adreno, OpenCL)" on
- * Qualcomm, "GPU" otherwise.
- */
+/** NPU label names the Tensor accelerator only when its hardware is identified; other targets are unsupported. */
 fun backendDisplayName(kind: BackendKind, vendor: SocVendor?): String = when (kind) {
     BackendKind.CPU -> "CPU"
-    BackendKind.GPU -> if (vendor == SocVendor.QUALCOMM) "GPU (Adreno, OpenCL)" else "GPU"
-    BackendKind.NPU -> when (vendor) {
-        null, SocVendor.GOOGLE_TENSOR -> "TPU / NPU (Tensor)"
-        SocVendor.QUALCOMM -> "NPU (Hexagon)"
-        else -> "NPU"
-    }
+    BackendKind.GPU -> "GPU"
+    BackendKind.NPU -> if (vendor == null || vendor == SocVendor.GOOGLE_TENSOR) "TPU / NPU (Tensor)" else "NPU (not supported)"
 }
 
 /** The five evidence rungs in ladder order, labelled for display. */

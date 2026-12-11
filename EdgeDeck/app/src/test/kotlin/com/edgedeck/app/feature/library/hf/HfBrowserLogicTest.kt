@@ -20,10 +20,6 @@ class HfBrowserLogicTest {
         assertEquals(listOf("NPU"), HfFilenameHints.hintsFor("gemma-4-E2B-it_NPU_Uncompiled.litertlm"))
         assertEquals(listOf("GPU"), HfFilenameHints.hintsFor("gemma-4-E2B-it-gpu.litertlm"))
         assertEquals(listOf("Web"), HfFilenameHints.hintsFor("gemma-4-E2B-it-web.litertlm"))
-        assertEquals(listOf("Qualcomm"), HfFilenameHints.hintsFor("gemma-4-E2B-it_Qualcomm_QCS8275.litertlm"))
-        assertEquals(listOf("Qualcomm"), HfFilenameHints.hintsFor("Gemma3-1B-IT_q4_ekv1280_sm8750.litertlm"))
-        assertEquals(listOf("MediaTek"), HfFilenameHints.hintsFor("Gemma3-1B-IT_q4_ekv1280_mt6991.litertlm"))
-        assertEquals(listOf("Intel"), HfFilenameHints.hintsFor("gemma-4-E2B-it_intel_LNL.litertlm"))
         assertEquals(emptyList<String>(), HfFilenameHints.hintsFor("gemma-4-E2B-it.litertlm"))
         assertEquals(emptyList<String>(), HfFilenameHints.hintsFor("gemma3-1b-it-int4.litertlm"))
         // Words that merely contain the letters do not count.

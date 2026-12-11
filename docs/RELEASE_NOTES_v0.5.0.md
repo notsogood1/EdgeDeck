@@ -1,5 +1,8 @@
 **EdgeDeck v0.5.0** keeps working when you leave the app. Model downloads, imports and a reply in progress carry on in the background and finish, and the model stays loaded so you can come back and continue. It also adds a crash log that shows what went wrong the next time the app opens. Installs over v0.4.4 in place.
 
+> [!NOTE]
+> **Historical release record:** Qualcomm/S26 runtime details and device-support claims in this note are not current. The current source targets Pixel 10 / Google Tensor G5 for NPU use.
+
 > [!IMPORTANT]
 > Not yet tested on a phone. The NPU dispatch fix from v0.4.4 ([#1](https://github.com/notsogood1/EdgeDeck/issues/1)) is still waiting for on-device confirmation. EdgeDeck ships no model.
 

@@ -9,33 +9,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DispatchLibrarySelectionTest {
-    // As in the v0.4.3 APK's lib/arm64-v8a.
-    private val apk = listOf(
+    private val bundled = listOf(
         "libLiteRt.so", "liblitertlm_jni.so", "libLiteRtClGlAccelerator.so",
-        "libLiteRtCompilerPlugin_google_tensor.so", "libLiteRtCompilerPlugin_Qualcomm.so",
-        "libLiteRtDispatch_GoogleTensor.so", "libLiteRtDispatch_Qualcomm.so",
-        "libQnnHtp.so", "libQnnHtpPrepare.so", "libQnnHtpV79Skel.so", "libQnnHtpV79Stub.so", "libQnnSystem.so",
+        "libLiteRtCompilerPlugin_google_tensor.so", "libLiteRtDispatch_GoogleTensor.so",
     )
 
-    @Test fun tensorSeesOnlyGoogleTensorDispatch() {
-        val s = DispatchLibrarySelection.select(SocVendor.GOOGLE_TENSOR, apk)!!
-        assertEquals("libLiteRtDispatch_GoogleTensor.so", s.dispatchLibrary)
-        assertEquals(listOf("libLiteRtDispatch_GoogleTensor.so", "libLiteRtCompilerPlugin_google_tensor.so"), s.files)
-        assertFalse(s.files.any { "Qualcomm" in it || it.startsWith("libQnn") })
+    @Test fun onlyTensorNpuLibrariesAreExposedToLiteRt() {
+        val selection = DispatchLibrarySelection.select(SocVendor.GOOGLE_TENSOR, bundled)!!
+        assertEquals("libLiteRtDispatch_GoogleTensor.so", selection.dispatchLibrary)
+        assertEquals(
+            listOf("libLiteRtDispatch_GoogleTensor.so", "libLiteRtCompilerPlugin_google_tensor.so"),
+            selection.files,
+        )
+        assertEquals(1, selection.files.count { it.startsWith("libLiteRtDispatch") })
     }
 
-    @Test fun snapdragonSeesOnlyQualcommDispatchAndQnn() {
-        val s = DispatchLibrarySelection.select(SocVendor.QUALCOMM, apk)!!
-        assertEquals("libLiteRtDispatch_Qualcomm.so", s.dispatchLibrary)
-        assertEquals(1, s.files.count { it.startsWith("libLiteRtDispatch") })
-        assertTrue("libQnnHtp.so" in s.files && "libLiteRtCompilerPlugin_Qualcomm.so" in s.files)
-        assertFalse(s.files.any { "GoogleTensor" in it || "google_tensor" in it })
-    }
-
-    @Test fun otherSocsAndMissingLibrariesGetNothing() {
-        assertNull(DispatchLibrarySelection.select(SocVendor.MEDIATEK, apk))
-        assertNull(DispatchLibrarySelection.select(null, apk))
-        assertNull(DispatchLibrarySelection.select(SocVendor.GOOGLE_TENSOR, apk - "libLiteRtDispatch_GoogleTensor.so"))
+    @Test fun otherDevicesAndMissingDispatchHaveNoBundledNpuPath() {
+        assertNull(DispatchLibrarySelection.select(SocVendor.OTHER, bundled))
+        assertNull(DispatchLibrarySelection.select(null, bundled))
+        assertNull(DispatchLibrarySelection.select(SocVendor.GOOGLE_TENSOR, bundled - "libLiteRtDispatch_GoogleTensor.so"))
     }
 
     @Test fun fallbackDescribesWhatChanged() {

@@ -56,25 +56,6 @@ class LiteRtLmBundleReaderTest {
         assertNull(LiteRtLmBundleReader.socFromFileName("gemma-4-E2B-it.litertlm"))
     }
 
-    @Test fun qualcommFileNameFallback() {
-        assertEquals("Qualcomm" to "SM8750", LiteRtLmBundleReader.socFromFileName("Gemma3-1B-IT_q4_ekv1280_sm8750.litertlm"))
-        assertEquals("Qualcomm" to "SM8850", LiteRtLmBundleReader.socFromFileName("model_sm8850.litertlm"))
-        assertEquals("Qualcomm" to "SM8750", LiteRtLmBundleReader.socFromFileName("model_SM8750_int4.litertlm"))
-        assertEquals("Qualcomm" to "SM8850", LiteRtLmBundleReader.socFromFileName("gemma_Qualcomm_SM8850.litertlm"))
-        assertEquals("Qualcomm" to "QCS8275", LiteRtLmBundleReader.socFromFileName("gemma-4-E2B-it_Qualcomm_QCS8275.litertlm"))
-        // Not a SoC suffix.
-        assertNull(LiteRtLmBundleReader.socFromFileName("model_sm88500.litertlm"))
-        assertNull(LiteRtLmBundleReader.socFromFileName("smart8750.litertlm"))
-    }
-
-    @Test fun qualcommFileNameResolvesAsMarkedFallback() {
-        val hint = LiteRtLmBundleReader.socFromFileName("Gemma3-1B-IT_q4_ekv1280_sm8750.litertlm")
-        val resolved = SocResolution.apply(inspection(), null, hint)
-        assertEquals("SM8750", resolved.npuSocName)
-        assertEquals("QUALCOMM", resolved.npuBrand)
-        assertEquals(NpuSocSource.FILE_NAME_FALLBACK, resolved.npuSocSource)
-    }
-
     private fun inspection(soc: String? = null, brand: String? = null, source: NpuSocSource? = null) = ModelInspection(
         modelType = "LLM", supportedBackends = listOf(BackendKind.CPU, BackendKind.NPU),
         npuBrand = brand, npuSocName = soc, maxContextTokens = null, minRuntimeVersion = null,

@@ -7,6 +7,7 @@ import com.edgedeck.domain.HfModelSummary
 import com.edgedeck.domain.ImportState
 import com.edgedeck.domain.SocCatalog
 import com.edgedeck.domain.SocInfo
+import com.edgedeck.domain.SocVendor
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -140,40 +141,26 @@ fun HfDownloadProgress.statusText(): String = when (this) {
 }
 
 /**
- * A SoC named in a `.litertlm` file name (not verified: import inspects the file with LiteRT-LM).
- *
- * @property label e.g. "Snapdragon SM8850", "Qualcomm QCS8275", "Tensor_G5".
- * @property matchesDevice true only when the hinted SoC equals the device SoC.
+ * A Google Tensor SoC named in a `.litertlm` file name (not verified: import inspects the file).
+ * @property matchesDevice true only when the hinted Tensor target equals the device SoC.
  */
 data class FileSocHint(val label: String, val socId: String, val matchesDevice: Boolean)
 
-private val qualcommFileSoc = Regex("""(?i)(?:^|[^a-z0-9])(?:qualcomm[_\-]?)?(sm|qcs)(\d{4})(?![0-9])""")
 private val tensorFileSoc = Regex("""(?i)tensor[_\-]?g(\d+)""")
 
-/** SoC hints parsed from the file name only (Tensor first, then Qualcomm). */
+/** Tensor NPU hints parsed from file names only. Other vendor-specific model hints are not part of this app. */
 fun fileSocHints(fileName: String, device: SocInfo?): List<FileSocHint> {
     val name = fileName.substringAfterLast('/').removeSuffix(".litertlm")
-    val ids = buildList {
-        tensorFileSoc.findAll(name).forEach { add("Tensor_G" + it.groupValues[1]) }
-        qualcommFileSoc.findAll(name).forEach { add(it.groupValues[1].uppercase() + it.groupValues[2]) }
-    }.distinct()
+    val ids = tensorFileSoc.findAll(name).map { "Tensor_G${it.groupValues[1]}" }.distinct().toList()
     return ids.map { id ->
-        val label = when {
-            id.startsWith("SM") -> "Snapdragon $id"
-            id.startsWith("QCS") -> "Qualcomm $id"
-            else -> id
-        }
-        val matches = device != null &&
-            SocCatalog.vendorOfSocName(id) == device.vendor &&
-            SocCatalog.matches(id, device.id)
-        FileSocHint(label, id, matches)
+        val matches = device?.vendor == SocVendor.GOOGLE_TENSOR && SocCatalog.matches(id, device.id)
+        FileSocHint(id, id, matches)
     }
 }
 
-/** One line per hint, e.g. "Snapdragon SM8850 (Snapdragon 8 Elite Gen 5) · filename hint, not verified · matches this device". */
+/** One line per Tensor hint; it describes the file name, not verified model metadata. */
 fun fileSocHintLine(hint: FileSocHint): String = buildString {
     append(hint.label)
-    SocCatalog.qualcommMarketingName(hint.socId)?.let { append(" (").append(it).append(')') }
     append(" · filename hint, not verified")
     if (hint.matchesDevice) append(" · matches this device")
 }
