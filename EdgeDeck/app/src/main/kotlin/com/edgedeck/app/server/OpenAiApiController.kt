@@ -2,7 +2,7 @@ package com.edgedeck.app.server
 
 import android.content.Context
 import android.content.Intent
-import android.net.NetworkInterface
+import java.net.NetworkInterface
 import androidx.core.content.ContextCompat
 import com.edgedeck.domain.Conversation
 import com.edgedeck.domain.EngineState
