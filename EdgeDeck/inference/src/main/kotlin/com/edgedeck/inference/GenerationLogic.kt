@@ -6,10 +6,16 @@ import com.edgedeck.domain.AttachmentKind
 import com.edgedeck.domain.BackendKind
 import com.edgedeck.domain.ChatMessage
 import com.edgedeck.domain.ChatRole
+import com.edgedeck.domain.ChatToolCall
+import com.edgedeck.domain.ChatToolResult
+import com.edgedeck.domain.ChatToolChoice
 import com.edgedeck.domain.Conversation
 import com.edgedeck.domain.GenerationParams
 import com.edgedeck.domain.GenerationStats
 import com.edgedeck.domain.ModelInspection
+import com.edgedeck.domain.StructuredOutputFormat
+import com.edgedeck.domain.ThinkingOptions
+import com.edgedeck.domain.ToolDefinition
 import java.io.File
 
 /*
@@ -18,16 +24,22 @@ import java.io.File
  */
 
 /** Role of a history turn handed to LiteRT-LM as ConversationConfig.initialMessages. */
-enum class TurnRole { USER, MODEL }
+enum class TurnRole { USER, MODEL, TOOL }
 
 /** One media file handed to LiteRT-LM with a user turn (Content.ImageFile / Content.AudioFile). */
 data class TurnMedia(val kind: AttachmentKind, val path: String, val attachmentId: String)
 
 /**
- * Intermediate form of one message; mapped to Message.user()/Message.model() by the engine.
- * [media] is part of the turn's identity (conversation reuse compares it).
+ * Intermediate form of one message; mapped to Message.user()/Message.model()/Message.tool() by the engine.
+ * [media], [toolCalls], and [toolResult] are part of the turn's identity (conversation reuse compares them).
  */
-data class HistoryTurn(val role: TurnRole, val text: String, val media: List<TurnMedia> = emptyList())
+data class HistoryTurn(
+    val role: TurnRole,
+    val text: String,
+    val media: List<TurnMedia> = emptyList(),
+    val toolCalls: List<ChatToolCall> = emptyList(),
+    val toolResult: ChatToolResult? = null,
+)
 
 /** One element of a user turn's Contents, in the order handed to LiteRT-LM. */
 sealed interface UserPart {
@@ -61,8 +73,13 @@ sealed interface GenerationRequest {
         val priorTurns: List<HistoryTurn>,
         val userText: String,
         val userMedia: List<TurnMedia> = emptyList(),
+        val userToolResult: ChatToolResult? = null,
     ) : GenerationRequest {
-        val userTurn: HistoryTurn get() = HistoryTurn(TurnRole.USER, userText, userMedia)
+        val userTurn: HistoryTurn get() = if (userToolResult != null) {
+            HistoryTurn(TurnRole.TOOL, userText, toolResult = userToolResult)
+        } else {
+            HistoryTurn(TurnRole.USER, userText, userMedia)
+        }
     }
     data class Invalid(val reason: String) : GenerationRequest
 }
@@ -74,7 +91,7 @@ object ChatHistoryMapper {
     const val AUDIO_NOT_SUPPORTED = "[audio omitted: the loaded model has no audio input enabled]"
 
     /**
-     * The last message must be a USER message (the new prompt) with text or attachments. Its
+     * The last message must be a USER prompt (text or attachments) or a TOOL result continuation. Its
      * attachments must all exist and match an encoder the engine was initialized with ([support]),
      * and images must not exceed [EngineMediaSupport.maxNumImages]; otherwise the request is
      * Invalid (media is never dropped silently).
@@ -91,13 +108,23 @@ object ChatHistoryMapper {
     ): GenerationRequest {
         val last = conversation.messages.lastOrNull()
             ?: return GenerationRequest.Invalid("Conversation has no messages.")
-        if (last.role != ChatRole.USER) return GenerationRequest.Invalid("Last message is ${last.role}, expected USER.")
-        if (last.text.isBlank() && last.attachments.isEmpty()) {
+        if (last.role != ChatRole.USER && last.role != ChatRole.TOOL) {
+            return GenerationRequest.Invalid("Last message is ${last.role}, expected USER or TOOL.")
+        }
+        if (last.role == ChatRole.USER && last.text.isBlank() && last.attachments.isEmpty()) {
             return GenerationRequest.Invalid("The new user message is empty.")
         }
-        newTurnProblem(last.attachments, support, fileExists)?.let { return GenerationRequest.Invalid(it) }
+        if (last.role == ChatRole.TOOL && last.toolResult == null) {
+            return GenerationRequest.Invalid("The final TOOL message has no tool-result metadata.")
+        }
+        if (last.role == ChatRole.TOOL && last.attachments.isNotEmpty()) {
+            return GenerationRequest.Invalid("A TOOL result message cannot contain media attachments.")
+        }
+        if (last.role == ChatRole.USER) {
+            newTurnProblem(last.attachments, support, fileExists)?.let { return GenerationRequest.Invalid(it) }
+        }
         val prior = conversation.messages.dropLast(1).mapNotNull { toTurn(it, support, fileExists) }
-        return GenerationRequest.Valid(prior, last.text, last.attachments.map(::toMedia))
+        return GenerationRequest.Valid(prior, last.text, last.attachments.map(::toMedia), last.toolResult)
     }
 
     private fun newTurnProblem(
@@ -132,7 +159,14 @@ object ChatHistoryMapper {
     ): HistoryTurn? {
         if (message.error != null) return null
         return when (message.role) {
-            ChatRole.MODEL -> if (message.text.isBlank()) null else HistoryTurn(TurnRole.MODEL, message.text)
+            ChatRole.MODEL -> when {
+                message.toolCalls.isNotEmpty() -> HistoryTurn(TurnRole.MODEL, message.text, toolCalls = message.toolCalls)
+                message.text.isNotBlank() -> HistoryTurn(TurnRole.MODEL, message.text)
+                else -> null
+            }
+            ChatRole.TOOL -> message.toolResult?.let {
+                HistoryTurn(TurnRole.TOOL, message.text, toolResult = it)
+            }
             ChatRole.SYSTEM -> null
             ChatRole.USER -> {
                 if (message.text.isBlank() && message.attachments.isEmpty()) return null
@@ -163,6 +197,11 @@ data class ConversationKey(
     val systemPrompt: String,
     /** Incremented every time a new Engine is created. */
     val engineEpoch: Long,
+    val tools: List<ToolDefinition> = emptyList(),
+    val toolChoice: ChatToolChoice? = null,
+    val responseFormat: StructuredOutputFormat? = null,
+    val thinking: ThinkingOptions? = null,
+    val visualTokenBudget: Int? = null,
 )
 
 object ConversationPlanner {
@@ -182,7 +221,8 @@ object ConversationPlanner {
         if (existingKey != newKey) return false
         if (nativeHistory.size != desiredPrior.size) return false
         return nativeHistory.zip(desiredPrior).all { (a, b) ->
-            a.role == b.role && a.text.trim() == b.text.trim() && a.media == b.media
+            a.role == b.role && a.text.trim() == b.text.trim() && a.media == b.media &&
+                a.toolCalls == b.toolCalls && a.toolResult == b.toolResult
         }
     }
 }

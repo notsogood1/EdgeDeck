@@ -3,7 +3,57 @@ package com.edgedeck.domain
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class ChatRole { USER, MODEL, SYSTEM }
+enum class ChatRole { USER, MODEL, SYSTEM, TOOL }
+
+/** A function call returned by the model, or preserved from an OpenAI-compatible transcript. */
+@Serializable
+data class ChatToolCall(
+    val id: String,
+    val name: String,
+    /** JSON object string, kept verbatim for OpenAI's function.arguments field. */
+    val argumentsJson: String,
+)
+
+/** Metadata for a tool result message. Its textual result is [ChatMessage.text]. */
+@Serializable
+data class ChatToolResult(
+    val toolCallId: String,
+    val name: String,
+)
+
+/** OpenAI function-tool schema passed through to LiteRT-LM. */
+@Serializable
+data class ToolDefinition(
+    val name: String,
+    val description: String? = null,
+    /** JSON Schema object string. */
+    val parametersJson: String,
+)
+
+@Serializable
+enum class ToolChoiceMode { AUTO, NONE, REQUIRED, FUNCTION }
+
+@Serializable
+data class ChatToolChoice(
+    val mode: ToolChoiceMode,
+    /** Required only for [ToolChoiceMode.FUNCTION]. */
+    val functionName: String? = null,
+)
+
+@Serializable
+data class StructuredOutputFormat(
+    /** `json_object` or `json_schema`. */
+    val type: String,
+    /** JSON Schema object string passed to LiteRT-LM's constrained decoder. */
+    val schemaJson: String,
+)
+
+@Serializable
+data class ThinkingOptions(
+    val enabled: Boolean,
+    /** LiteRT-LM thinking-token budget; null means the runtime default (-1). */
+    val tokenBudget: Int? = null,
+)
 
 @Serializable
 data class ChatMessage(
@@ -18,6 +68,10 @@ data class ChatMessage(
     val error: String? = null,
     /** Images / audio sent with this (USER) message. */
     val attachments: List<Attachment> = emptyList(),
+    /** Calls on assistant messages, preserved when mapping OpenAI-compatible history. */
+    val toolCalls: List<ChatToolCall> = emptyList(),
+    /** Present on TOOL messages; [text] contains the tool's result. */
+    val toolResult: ChatToolResult? = null,
 )
 
 @Serializable
@@ -30,6 +84,13 @@ data class Conversation(
     val messages: List<ChatMessage> = emptyList(),
     val params: GenerationParams = GenerationParams(),
     val systemPrompt: String = "",
+    /** OpenAI-compatible function schemas for this request; LiteRT-LM never executes them automatically. */
+    val tools: List<ToolDefinition> = emptyList(),
+    val toolChoice: ChatToolChoice? = null,
+    val responseFormat: StructuredOutputFormat? = null,
+    val thinking: ThinkingOptions? = null,
+    /** LiteRT-LM Gemma vision token budget (70, 140, 280, 560, or 1120); null = runtime default. */
+    val visualTokenBudget: Int? = null,
 )
 
 /** Parameters LiteRT-LM 0.20.0 actually accepts (SamplerConfig + ConversationConfig.maxOutputToken). */

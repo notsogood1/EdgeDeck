@@ -63,7 +63,8 @@ data class EncoderFallback(
 sealed interface GenerationEvent {
     /** Incremental text chunk as delivered by the runtime. */
     data class Token(val text: String) : GenerationEvent
-    data class Completed(val stats: GenerationStats) : GenerationEvent
+    /** [toolCalls] is populated only when the model returned native function calls. */
+    data class Completed(val stats: GenerationStats, val toolCalls: List<ChatToolCall> = emptyList()) : GenerationEvent
     data class Stopped(val stats: GenerationStats) : GenerationEvent
     data class Error(val message: String) : GenerationEvent
 }
@@ -81,7 +82,7 @@ interface InferenceEngine {
     suspend fun unload()
 
     /**
-     * Streams a reply for [conversation] (whose last message is the new USER message).
+     * Streams a reply for [conversation] (whose last message is a new USER message or a TOOL result to continue an OpenAI-style tool round trip).
      * The engine (re)builds the native conversation from history when the chat id or params change.
      * Cancelling the collecting coroutine, or calling [stop], stops native generation.
      */

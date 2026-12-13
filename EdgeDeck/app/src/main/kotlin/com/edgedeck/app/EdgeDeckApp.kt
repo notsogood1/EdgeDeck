@@ -58,10 +58,17 @@ class EdgeDeckApp : Application() {
                 runCatching { library.recover() }
                     .onSuccess { if (it.removedPartials + it.adoptedOrphans + it.removedDuplicates > 0) Log.i(TAG, "Library recovery: $it") }
                     .onFailure { Log.w(TAG, "Library recovery failed", it) }
-                // Entries inspected before vision/audio detection (v0.4.0) or NPU-compiled section detection
-                // (v0.4.2) existed are re-inspected once so those facts come from the model file.
+                // Entries inspected before vision/audio detection (v0.4.0), NPU-section detection (v0.4.2),
+                // or LiteRT-LM capability inspection existed are re-inspected so API capability fields are current.
                 runCatching {
-                    library.models.first().filter { it.inspection != null && (it.inspection?.modalities == null || it.inspection?.npuCompiledSections == null || it.inspection?.webArtisanBuild == null) }
+                    library.models.first().filter { entry ->
+                        val inspection = entry.inspection
+                        inspection != null && (
+                            inspection.modalities == null || inspection.npuCompiledSections == null || inspection.webArtisanBuild == null ||
+                                (inspection.modelType == "LLM" &&
+                                    (inspection.supportsFunctionCalling == null || inspection.supportsSpeculativeDecoding == null))
+                            )
+                    }
                         .forEach { library.reinspect(it.id) }
                 }.onFailure { Log.w(TAG, "Modality re-inspection failed", it) }
             }

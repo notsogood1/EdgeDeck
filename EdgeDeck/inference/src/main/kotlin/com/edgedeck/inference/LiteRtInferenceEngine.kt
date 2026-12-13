@@ -12,6 +12,12 @@ import com.edgedeck.domain.DeviceProbe
 import com.edgedeck.domain.DeviceProfile
 import com.edgedeck.domain.EngineState
 import com.edgedeck.domain.GenerationEvent
+import com.edgedeck.domain.ChatToolCall
+import com.edgedeck.domain.ChatToolChoice
+import com.edgedeck.domain.StructuredOutputFormat
+import com.edgedeck.domain.ThinkingOptions
+import com.edgedeck.domain.ToolChoiceMode
+import com.edgedeck.domain.ToolDefinition
 import com.edgedeck.domain.InferenceEngine
 import com.edgedeck.domain.Metric
 import com.edgedeck.domain.MetricSource
@@ -34,7 +40,28 @@ import com.google.ai.edge.litertlm.ExperimentalFlags
 import com.google.ai.edge.litertlm.LogSeverity
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
+import com.google.ai.edge.litertlm.OpenApiTool
+import com.google.ai.edge.litertlm.ResponseFormat
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
+import com.google.ai.edge.litertlm.ToolCall as LiteRtToolCall
+import com.google.ai.edge.litertlm.ToolChoice as LiteRtToolChoice
+import com.google.ai.edge.litertlm.ToolProvider
+import com.google.ai.edge.litertlm.tool as liteRtTool
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +82,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import com.edgedeck.domain.Conversation as ChatConversation
@@ -361,12 +389,26 @@ class LiteRtInferenceEngine(
             request as GenerationRequest.Valid
 
             val params = conversation.params.validated()
-            val key = ConversationKey(conversation.id, params, conversation.systemPrompt, engineEpoch)
+            val key = ConversationKey(
+                conversationId = conversation.id,
+                params = params,
+                systemPrompt = conversation.systemPrompt,
+                engineEpoch = engineEpoch,
+                tools = conversation.tools,
+                toolChoice = conversation.toolChoice,
+                responseFormat = conversation.responseFormat,
+                thinking = conversation.thinking,
+                visualTokenBudget = conversation.visualTokenBudget,
+            )
+            val previousVisualTokenBudget = ExperimentalFlags.visualTokenBudget
+            conversation.visualTokenBudget?.let { ExperimentalFlags.visualTokenBudget = it }
             val conv = try {
                 obtainConversationLocked(eng, key, request.priorTurns)
             } catch (ce: CancellationException) {
+                ExperimentalFlags.visualTokenBudget = previousVisualTokenBudget
                 throw ce
             } catch (t: Throwable) {
+                ExperimentalFlags.visualTokenBudget = previousVisualTokenBudget
                 Log.e(TAG, "createConversation failed", t)
                 emit(GenerationEvent.Error(EncoderPlanner.conversationFailureMessage(backend, loadedEncoders, describe(t))))
                 return@withLock
@@ -376,7 +418,7 @@ class LiteRtInferenceEngine(
             val nativeFinished = CompletableDeferred<Unit>()
             val callback = object : MessageCallback {
                 override fun onMessage(message: Message) {
-                    signals.trySend(NativeSignal.Chunk(textOf(message)))
+                    signals.trySend(NativeSignal.Chunk(textOf(message), message.toolCalls.map(::nativeToolCall)))
                 }
                 override fun onDone() {
                     signals.trySend(NativeSignal.Done); signals.close(); nativeFinished.complete(Unit)
@@ -387,6 +429,7 @@ class LiteRtInferenceEngine(
             }
 
             val acc = ChunkAccumulator(ChunkAccumulator.Mode.DELTA)
+            val generatedToolCalls = mutableListOf<ChatToolCall>()
             var firstTokenMs: Long? = null
             var outcome: NativeSignal? = null
             stopRequested = false
@@ -397,11 +440,24 @@ class LiteRtInferenceEngine(
             val startNs = SystemClock.elapsedRealtimeNanos()
             try {
                 try {
-                    if (request.userMedia.isEmpty()) {
-                        conv.sendMessageAsync(request.userText, callback)
-                    } else {
-                        conv.sendMessageAsync(userContents(request.userText, request.userMedia), callback)
+                    val nativeMessage = when (request.userTurn.role) {
+                        TurnRole.USER -> Message.user(userContents(request.userText, request.userMedia))
+                        TurnRole.TOOL -> {
+                            val result = request.userTurn.toolResult
+                                ?: throw IllegalStateException("Tool result message has no tool metadata.")
+                            Message.tool(Contents.of(listOf(Content.ToolResponse(result.name, request.userText))))
+                        }
+                        TurnRole.MODEL -> throw IllegalStateException("A model message cannot start a generation.")
                     }
+                    conv.sendMessageAsync(
+                        message = nativeMessage,
+                        callback = callback,
+                        thinkingConfig = conversation.thinking?.let {
+                            ThinkingConfig(it.enabled, it.tokenBudget ?: -1)
+                        },
+                        responseFormat = conversation.responseFormat?.let { ResponseFormat.json(it.schemaJson) },
+                        toolChoice = nativeToolChoice(conversation.toolChoice),
+                    )
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (t: Throwable) {
@@ -413,12 +469,13 @@ class LiteRtInferenceEngine(
                     when (signal) {
                         is NativeSignal.Chunk -> {
                             val delta = acc.accept(signal.text)
-                            if (delta.isNotEmpty()) {
+                            generatedToolCalls += signal.toolCalls
+                            if (delta.isNotEmpty() || signal.toolCalls.isNotEmpty()) {
                                 if (firstTokenMs == null) {
                                     firstTokenMs = elapsedMs(startNs)
                                     markActive(model, backend)
                                 }
-                                emit(GenerationEvent.Token(delta))
+                                if (delta.isNotEmpty()) emit(GenerationEvent.Token(delta))
                             }
                         }
                         NativeSignal.Done, is NativeSignal.Failed, NativeSignal.StopTimedOut -> {
@@ -439,6 +496,7 @@ class LiteRtInferenceEngine(
                 }
                 throw ce
             } finally {
+                ExperimentalFlags.visualTokenBudget = previousVisualTokenBudget
                 activeConversation = null
                 activeSignals = null
             }
@@ -452,9 +510,9 @@ class LiteRtInferenceEngine(
                     generationErrors.remove(backend)
                     nativeHistory = request.priorTurns +
                         request.userTurn +
-                        HistoryTurn(TurnRole.MODEL, acc.text)
+                        HistoryTurn(TurnRole.MODEL, acc.text, toolCalls = generatedToolCalls.toList())
                     recordTelemetry(model, backend, ready, runtime, stats.runtimeDecodeTokPerSec)
-                    emit(GenerationEvent.Completed(stats))
+                    emit(GenerationEvent.Completed(stats, generatedToolCalls.toList()))
                 }
                 is NativeSignal.Failed -> {
                     val cancelled = o.error is java.util.concurrent.CancellationException
@@ -497,25 +555,107 @@ class LiteRtInferenceEngine(
             systemInstruction = key.systemPrompt.takeIf { it.isNotBlank() }?.let { Contents.of(it) },
             initialMessages = prior.map { turn ->
                 when (turn.role) {
-                    TurnRole.USER ->
-                        if (turn.media.isEmpty()) Message.user(turn.text)
-                        else Message.user(userContents(turn.text, turn.media))
-                    TurnRole.MODEL -> Message.model(turn.text)
+                    TurnRole.USER -> Message.user(userContents(turn.text, turn.media))
+                    TurnRole.MODEL -> Message.model(
+                        contents = if (turn.text.isEmpty()) Contents.of(emptyList<Content>()) else Contents.of(turn.text),
+                        toolCalls = turn.toolCalls.map(::nativeToolCall),
+                    )
+                    TurnRole.TOOL -> {
+                        val result = turn.toolResult
+                            ?: throw IllegalArgumentException("A prior TOOL message has no tool-result metadata.")
+                        Message.tool(Contents.of(listOf(Content.ToolResponse(result.name, turn.text))))
+                    }
                 }
             },
+            tools = key.tools.map(::toolProvider),
             samplerConfig = SamplerConfig(
                 topK = key.params.topK,
                 topP = key.params.topP,
                 temperature = key.params.temperature,
                 seed = key.params.seed,
             ),
+            automaticToolCalling = false,
             maxOutputToken = key.params.maxOutputTokens,
+            thinkingConfig = key.thinking?.let { ThinkingConfig(it.enabled, it.tokenBudget ?: -1) },
+            enableResponseFormat = key.responseFormat != null,
         )
-        val created = eng.createConversation(config)
+        val wasConstrainedDecodingEnabled = ExperimentalFlags.enableConversationConstrainedDecoding
+        ExperimentalFlags.enableConversationConstrainedDecoding = key.tools.isNotEmpty() || key.responseFormat != null
+        val created = try {
+            eng.createConversation(config)
+        } finally {
+            ExperimentalFlags.enableConversationConstrainedDecoding = wasConstrainedDecodingEnabled
+        }
         nativeConversation = created
         conversationKey = key
         nativeHistory = prior
         return created
+    }
+
+    /** Converts an OpenAI function schema into LiteRT-LM's manual (never auto-executed) tool provider. */
+    private fun toolProvider(definition: ToolDefinition): ToolProvider {
+        val schema = buildJsonObject {
+            put("name", definition.name)
+            definition.description?.let { put("description", it) }
+            put("parameters", Json.parseToJsonElement(definition.parametersJson))
+        }.toString()
+        return liteRtTool(object : OpenApiTool {
+            override fun getToolDescriptionJsonString(): String = schema
+            override fun execute(paramsJsonString: String): String =
+                throw UnsupportedOperationException("EdgeDeck returns tool calls to the API client; it never executes them.")
+        })
+    }
+
+    private fun nativeToolChoice(choice: ChatToolChoice?): LiteRtToolChoice? = when (choice?.mode) {
+        null -> null
+        ToolChoiceMode.AUTO -> LiteRtToolChoice.Auto
+        ToolChoiceMode.NONE -> LiteRtToolChoice.None
+        ToolChoiceMode.REQUIRED -> LiteRtToolChoice.Required
+        ToolChoiceMode.FUNCTION -> LiteRtToolChoice.ForcedFunction(
+            choice.functionName ?: throw IllegalArgumentException("Forced tool choice is missing its function name."),
+        )
+    }
+
+    private fun nativeToolCall(call: ChatToolCall): LiteRtToolCall {
+        val arguments = Json.parseToJsonElement(call.argumentsJson).jsonObject
+            .mapValues { (_, value) -> value.toNativeValue() }
+        return LiteRtToolCall(call.name, arguments)
+    }
+
+    private fun nativeToolCall(call: com.google.ai.edge.litertlm.ToolCall): ChatToolCall = ChatToolCall(
+        id = "call_${UUID.randomUUID()}",
+        name = call.name,
+        argumentsJson = buildJsonObject {
+            call.arguments.forEach { (name, value) -> put(name, value.toJsonElement()) }
+        }.toString(),
+    )
+
+    private fun JsonElement.toNativeValue(): Any? = when (this) {
+        JsonNull -> null
+        is JsonObject -> entries.associate { (key, value) -> key to value.toNativeValue() }
+        is JsonArray -> map { it.toNativeValue() }
+        is JsonPrimitive -> when {
+            isString -> content
+            booleanOrNull != null -> booleanOrNull!!
+            intOrNull != null -> intOrNull!!
+            longOrNull != null -> longOrNull!!
+            doubleOrNull != null -> doubleOrNull!!
+            else -> content
+        }
+    }
+
+    private fun Any?.toJsonElement(): JsonElement = when (this) {
+        null -> JsonNull
+        is JsonElement -> this
+        is String -> JsonPrimitive(this)
+        is Number -> JsonPrimitive(this)
+        is Boolean -> JsonPrimitive(this)
+        is Map<*, *> -> buildJsonObject {
+            for ((key, value) in this@toJsonElement) if (key is String) put(key, value.toJsonElement())
+        }
+        is Iterable<*> -> buildJsonArray { for (value in this@toJsonElement) add(value.toJsonElement()) }
+        is Array<*> -> buildJsonArray { for (value in this@toJsonElement) add(value.toJsonElement()) }
+        else -> JsonPrimitive(toString())
     }
 
     private fun readBenchmark(conv: Conversation): RuntimeBenchmark? = try {
@@ -655,7 +795,7 @@ class LiteRtInferenceEngine(
     }
 
     private sealed interface NativeSignal {
-        data class Chunk(val text: String) : NativeSignal
+        data class Chunk(val text: String, val toolCalls: List<ChatToolCall> = emptyList()) : NativeSignal
         data object Done : NativeSignal
         data class Failed(val error: Throwable) : NativeSignal
         data object StopTimedOut : NativeSignal

@@ -68,6 +68,14 @@ data class ModelInspection(
      * Android `tf_lite_prefill_decode` model. null = not inspected (models imported before v0.5.2).
      */
     val webArtisanBuild: Boolean? = null,
+    /** LiteRT-LM ModelInfo LlmCapability.supportsFunctionCalling(); null = not inspected / unavailable. */
+    val supportsFunctionCalling: Boolean? = null,
+    /** LiteRT-LM ModelInfo LlmCapability.hasSpeculativeDecodingSupport(); null = not inspected. */
+    val supportsSpeculativeDecoding: Boolean? = null,
+    /** LiteRT-LM ModelInfo maxVisionTokenBudget(); null = no vision budget reported. */
+    val maxVisionTokenBudget: Int? = null,
+    /** LiteRT-LM ModelInfo input modality. The Android Content API currently has no video content type. */
+    val videoInput: Boolean = false,
 )
 
 @Serializable

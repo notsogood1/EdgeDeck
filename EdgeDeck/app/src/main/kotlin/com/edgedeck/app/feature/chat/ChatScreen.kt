@@ -591,6 +591,12 @@ private fun MessageItem(message: ChatMessage, playback: AudioPlayback, onOpenIma
     when (message.role) {
         ChatRole.USER -> UserBubble(message, playback, onOpenImage)
         ChatRole.MODEL -> ModelBubble(message)
+        ChatRole.TOOL -> Text(
+            "Tool result (${message.toolResult?.name ?: "tool"}): ${message.text}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        )
         ChatRole.SYSTEM -> Text(
             "System: ${message.text}",
             style = MaterialTheme.typography.labelSmall,

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import java.net.NetworkInterface
 import androidx.core.content.ContextCompat
+import com.edgedeck.domain.Attachment
+import com.edgedeck.domain.AttachmentKind
 import com.edgedeck.domain.Conversation
 import com.edgedeck.domain.EngineState
 import com.edgedeck.domain.GenerationEvent
@@ -13,6 +15,7 @@ import com.edgedeck.domain.ModelEntry
 import com.edgedeck.domain.ModelLibraryRepository
 import com.edgedeck.domain.SettingsRepository
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.net.Inet4Address
@@ -283,7 +286,7 @@ class OpenAiApiController(
             writer.json(503, OpenAiApiProtocol.errorResponse("The loaded model is no longer in the library.", "server_error", "model_unavailable"))
             return
         }
-        writer.json(200, OpenAiApiProtocol.modelsResponse(model, System.currentTimeMillis() / 1_000))
+        writer.json(200, OpenAiApiProtocol.modelsResponse(model, System.currentTimeMillis() / 1_000, ready))
     }
 
     private suspend fun chatCompletions(request: HttpRequest, writer: ResponseWriter) {
@@ -308,46 +311,141 @@ class OpenAiApiController(
             writer.json(404, OpenAiApiProtocol.errorResponse("Model '${model.displayName}' is loaded; requested model was not found.", "invalid_request_error", "model_not_found"))
             return
         }
-        val now = System.currentTimeMillis()
-        val conversation: Conversation = parsed.toConversation(
-            loadedModelId = ready.modelId,
-            defaultSystemPrompt = appSettings.defaultSystemPrompt,
-            nowEpochMs = now,
-        )
-        val combinedPromptChars = conversation.systemPrompt.length.toLong() +
-            conversation.messages.sumOf { it.text.length.toLong() }
-        if (combinedPromptChars > OpenAiApiProtocol.MAX_PROMPT_CHARS) {
-            writer.json(413, OpenAiApiProtocol.errorResponse(
-                "Combined system and message text exceeds the ${OpenAiApiProtocol.MAX_PROMPT_CHARS}-character limit.",
-                "prompt_too_large",
-            ))
+        if (model.inspection?.modelType == "EMBEDDING") {
+            writer.json(400, OpenAiApiProtocol.errorResponse("The loaded model is an embedding model; chat completions require an LLM.", "invalid_request_error", "not_chat_model"))
             return
         }
-        val completionId = "chatcmpl-${UUID.randomUUID()}"
-        val created = now / 1_000
-        generationMutex.withLock {
-            if (parsed.stream) {
-                streamCompletion(writer, conversation, completionId, created, model)
-            } else {
-                val result = generateCompletion(conversation)
-                writer.json(
-                    200,
-                    OpenAiApiProtocol.completionResponse(completionId, created, model.displayName, result.text, result.stats),
-                )
+        if (model.inspection?.textInput == false) {
+            writer.json(400, OpenAiApiProtocol.errorResponse("The loaded model does not report text input support.", "invalid_request_error", "unsupported_text_input"))
+            return
+        }
+        if (parsed.imageCount > 0 && ready.visionBackend == null) {
+            writer.json(400, OpenAiApiProtocol.errorResponse("This model load has no vision encoder enabled; remove image input or reload with vision enabled.", "invalid_request_error", "vision_not_enabled"))
+            return
+        }
+        if (parsed.audioCount > 0 && ready.audioBackend == null) {
+            writer.json(400, OpenAiApiProtocol.errorResponse("This model load has no audio encoder enabled; remove audio input or reload with audio enabled.", "invalid_request_error", "audio_not_enabled"))
+            return
+        }
+        val maxImages = ready.maxNumImages ?: 0
+        if (parsed.messages.any { message -> message.media.count { it.kind == AttachmentKind.IMAGE } > maxImages }) {
+            writer.json(400, OpenAiApiProtocol.errorResponse("A message exceeds the loaded engine's maximum of $maxImages image(s).", "invalid_request_error", "too_many_images"))
+            return
+        }
+        if (parsed.tools.isNotEmpty() && model.inspection?.supportsFunctionCalling != true) {
+            writer.json(400, OpenAiApiProtocol.errorResponse("LiteRT-LM ModelInfo does not confirm function-calling support for this model.", "invalid_request_error", "tool_calling_not_supported"))
+            return
+        }
+        if (parsed.thinking?.enabled == true && model.inspection?.supportsThinking != true) {
+            writer.json(400, OpenAiApiProtocol.errorResponse("LiteRT-LM ModelInfo does not confirm thinking/reasoning support for this model.", "invalid_request_error", "thinking_not_supported"))
+            return
+        }
+        if (parsed.visualTokenBudget != null) {
+            if (parsed.imageCount == 0 || ready.visionBackend == null) {
+                writer.json(400, OpenAiApiProtocol.errorResponse("'visual_token_budget' requires image input and an enabled vision encoder.", "invalid_request_error", "visual_budget_without_image"))
+                return
+            }
+            val maxBudget = model.inspection?.maxVisionTokenBudget
+            if (maxBudget == null) {
+                writer.json(400, OpenAiApiProtocol.errorResponse("LiteRT-LM ModelInfo does not report visual-token-budget support for this model.", "invalid_request_error", "visual_budget_not_supported"))
+                return
+            }
+            if (parsed.visualTokenBudget > maxBudget) {
+                writer.json(400, OpenAiApiProtocol.errorResponse("The model's maximum vision token budget is $maxBudget.", "invalid_request_error", "visual_budget_exceeded"))
+                return
             }
         }
+
+        val now = System.currentTimeMillis()
+        val tempMediaFiles = mutableListOf<File>()
+        try {
+            val conversation: Conversation = parsed.toConversation(
+                loadedModelId = ready.modelId,
+                defaultSystemPrompt = appSettings.defaultSystemPrompt,
+                nowEpochMs = now,
+                materializeMedia = { media -> materializeApiMedia(media, tempMediaFiles) },
+            )
+            val combinedPromptChars = conversation.systemPrompt.length.toLong() +
+                conversation.messages.sumOf { it.text.length.toLong() }
+            if (combinedPromptChars > OpenAiApiProtocol.MAX_PROMPT_CHARS) {
+                writer.json(413, OpenAiApiProtocol.errorResponse(
+                    "Combined system and message text exceeds the ${OpenAiApiProtocol.MAX_PROMPT_CHARS}-character limit.",
+                    "prompt_too_large",
+                ))
+                return
+            }
+            val completionId = "chatcmpl-${UUID.randomUUID()}"
+            val created = now / 1_000
+            generationMutex.withLock {
+                if (parsed.stream) {
+                    streamCompletion(writer, conversation, completionId, created, model, parsed.tools, parsed.toolChoice)
+                } else {
+                    val result = generateCompletion(conversation)
+                    OpenAiApiProtocol.toolCallOutputProblem(parsed.tools, parsed.toolChoice, result.toolCalls)?.let { problem ->
+                        throw OpenAiApiFailure(502, problem, "tool_output_invalid")
+                    }
+                    writer.json(
+                        200,
+                        OpenAiApiProtocol.completionResponse(
+                            completionId,
+                            created,
+                            model.displayName,
+                            result.text,
+                            result.stats,
+                            result.toolCalls,
+                        ),
+                    )
+                }
+            }
+        } finally {
+            tempMediaFiles.forEach { file -> runCatching { file.delete() } }
+        }
+    }
+
+    private fun materializeApiMedia(media: ParsedMedia, createdFiles: MutableList<File>): Attachment {
+        val directory = File(appContext.cacheDir, "openai-api-media")
+        if (!directory.isDirectory && !directory.mkdirs()) {
+            throw OpenAiApiFailure(500, "EdgeDeck could not create temporary media storage.", "media_staging_failed")
+        }
+        val extension = when (media.mimeType) {
+            "image/jpeg" -> ".jpg"
+            "image/png" -> ".png"
+            "image/webp" -> ".webp"
+            "audio/wav" -> ".wav"
+            else -> throw OpenAiApiFailure(400, "Unsupported media MIME type '${media.mimeType}'.", "unsupported_media_type")
+        }
+        var staged: File? = null
+        val file = try {
+            File.createTempFile("api-", extension, directory).also {
+                staged = it
+                it.writeBytes(media.bytes)
+            }
+        } catch (_: Throwable) {
+            staged?.delete()
+            throw OpenAiApiFailure(500, "EdgeDeck could not stage request media.", "media_staging_failed")
+        }
+        createdFiles += file
+        return Attachment(
+            id = UUID.randomUUID().toString(),
+            kind = media.kind,
+            filePath = file.absolutePath,
+            mimeType = media.mimeType,
+            sizeBytes = media.bytes.size.toLong(),
+            source = "openai-api",
+        )
     }
 
     private suspend fun generateCompletion(conversation: Conversation): GeneratedReply {
         val text = StringBuilder()
         var stats: GenerationStats? = null
+        var toolCalls = emptyList<com.edgedeck.domain.ChatToolCall>()
         var ended = false
         try {
             withTimeout(GENERATION_TIMEOUT_MS) {
                 engine.generate(conversation).collect { event ->
                     when (event) {
                         is GenerationEvent.Token -> text.append(event.text)
-                        is GenerationEvent.Completed -> { stats = event.stats; ended = true }
+                        is GenerationEvent.Completed -> { stats = event.stats; toolCalls = event.toolCalls; ended = true }
                         is GenerationEvent.Stopped -> { stats = event.stats; ended = true }
                         is GenerationEvent.Error -> throw OpenAiApiFailure(500, event.message, "generation_failed")
                     }
@@ -358,7 +456,7 @@ class OpenAiApiController(
             throw OpenAiApiFailure(504, "Generation exceeded the ten-minute server time limit.", "generation_timeout")
         }
         if (!ended) throw OpenAiApiFailure(500, "The inference engine ended without a completion event.", "generation_failed")
-        return GeneratedReply(text.toString(), stats)
+        return GeneratedReply(text.toString(), stats, toolCalls)
     }
 
     private suspend fun streamCompletion(
@@ -367,6 +465,8 @@ class OpenAiApiController(
         id: String,
         created: Long,
         model: ModelEntry,
+        tools: List<com.edgedeck.domain.ToolDefinition>,
+        toolChoice: com.edgedeck.domain.ChatToolChoice?,
     ) {
         writer.beginSse()
         writer.sse(OpenAiApiProtocol.streamChunk(id, created, model.displayName, initialRole = true))
@@ -379,8 +479,17 @@ class OpenAiApiController(
                             OpenAiApiProtocol.streamChunk(id, created, model.displayName, text = event.text),
                         )
                         is GenerationEvent.Completed -> {
+                            OpenAiApiProtocol.toolCallOutputProblem(tools, toolChoice, event.toolCalls)?.let { problem ->
+                                throw OpenAiApiFailure(502, problem, "tool_output_invalid")
+                            }
                             ended = true
-                            writer.sse(OpenAiApiProtocol.streamChunk(id, created, model.displayName, finishReason = "stop"))
+                            writer.sse(OpenAiApiProtocol.streamChunk(
+                                id,
+                                created,
+                                model.displayName,
+                                finishReason = if (event.toolCalls.isNotEmpty()) "tool_calls" else "stop",
+                                toolCalls = event.toolCalls,
+                            ))
                             writer.sse("[DONE]")
                         }
                         is GenerationEvent.Stopped -> {
@@ -404,6 +513,13 @@ class OpenAiApiController(
             engine.stop()
             runCatching {
                 writer.sse(OpenAiApiProtocol.errorResponse("Generation exceeded the ten-minute server time limit.", "server_error", "generation_timeout"))
+                writer.sse("[DONE]")
+            }
+            ended = true
+        } catch (failure: OpenAiApiFailure) {
+            engine.stop()
+            runCatching {
+                writer.sse(OpenAiApiProtocol.errorResponse(failure.message, "server_error", failure.code))
                 writer.sse("[DONE]")
             }
             ended = true
@@ -503,7 +619,11 @@ class OpenAiApiController(
         val body: ByteArray,
     )
 
-    private data class GeneratedReply(val text: String, val stats: GenerationStats?)
+    private data class GeneratedReply(
+        val text: String,
+        val stats: GenerationStats?,
+        val toolCalls: List<com.edgedeck.domain.ChatToolCall> = emptyList(),
+    )
 
     private class HttpFailure(val status: Int, override val message: String, val code: String) : Exception(message)
 

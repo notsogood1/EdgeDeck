@@ -6,6 +6,8 @@ import com.edgedeck.domain.AttachmentKind
 import com.edgedeck.domain.BackendKind
 import com.edgedeck.domain.ChatMessage
 import com.edgedeck.domain.ChatRole
+import com.edgedeck.domain.ChatToolCall
+import com.edgedeck.domain.ChatToolResult
 import com.edgedeck.domain.Conversation
 import com.edgedeck.domain.GenerationParams
 import com.edgedeck.domain.ModalitySupport
@@ -112,6 +114,29 @@ class MultimodalLogicTest {
         val c = conv(msg(ChatRole.USER, "hear", listOf(wav("/a.wav"))), msg(ChatRole.MODEL, "ok"), msg(ChatRole.USER, "then"))
         val r = ChatHistoryMapper.map(c, visionOnly, existing("/a.wav")) as GenerationRequest.Valid
         assertEquals(HistoryTurn(TurnRole.USER, "hear\n${ChatHistoryMapper.AUDIO_NOT_SUPPORTED}"), r.priorTurns[0])
+    }
+
+    @Test fun mapsAssistantToolCallsAndToolResultsToNativeHistoryAndContinuation() {
+        val call = ChatToolCall("call-1", "lookup", "{\"q\":\"x\"}")
+        val user = msg(ChatRole.USER, "Look this up")
+        val assistant = ChatMessage("assistant-call", ChatRole.MODEL, "", 0L, toolCalls = listOf(call))
+        val result = ChatMessage("tool-result", ChatRole.TOOL, "{\"value\":1}", 0L, toolResult = ChatToolResult("call-1", "lookup"))
+        val nextUser = msg(ChatRole.USER, "Summarize")
+
+        val history = ChatHistoryMapper.map(conv(user, assistant, result, nextUser), all) as GenerationRequest.Valid
+        assertEquals(
+            listOf(
+                HistoryTurn(TurnRole.USER, "Look this up"),
+                HistoryTurn(TurnRole.MODEL, "", toolCalls = listOf(call)),
+                HistoryTurn(TurnRole.TOOL, "{\"value\":1}", toolResult = ChatToolResult("call-1", "lookup")),
+            ),
+            history.priorTurns,
+        )
+
+        val continuation = ChatHistoryMapper.map(conv(user, assistant, result), all) as GenerationRequest.Valid
+        assertEquals(TurnRole.TOOL, continuation.userTurn.role)
+        assertEquals(ChatToolResult("call-1", "lookup"), continuation.userTurn.toolResult)
+        assertEquals("{\"value\":1}", continuation.userTurn.text)
     }
 
     @Test fun erroredUserTurnWithAttachmentsIsExcluded() {
